@@ -1,0 +1,15 @@
+.DS_Store
+*.hevc
+*.mp4
+*.zst
+*.bz2
+*.log
+*.pem
+*.key
+.env*
+*.p12
+__pycache__/
+C4-Analysis/
+C4 Vault/
+build/
+.venv/
