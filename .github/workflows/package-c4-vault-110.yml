@@ -1,0 +1,33 @@
+name: Verify C4 Vault 1.10.0 packages
+on:
+  push:
+    branches: [package/1.10.0]
+    paths: [.github/workflows/package-c4-vault-110.yml]
+permissions:
+  contents: write
+jobs:
+  assemble:
+    if: github.repository == 'FANHAOHSIANG/C4-Vault' && github.repository_id == '1520694612' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore the original installers and model on the packaging branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'FANHAOHSIANG/C4-Vault'
+          test "$GITHUB_REF" = 'refs/heads/package/1.10.0'
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          mkdir -p engine dist
+          for file in engine/car.onnx dist/C4-Vault-1.10.0-Mac-arm64.zip dist/C4-Vault-1.10.0-Windows-x64.zip; do
+            cat .upload/"$(basename "$file")".00{1,2,3,4} > "$file"
+          done
+          sha256sum --check --strict .upload/SHA256SUMS
+          unzip -tq dist/C4-Vault-1.10.0-Mac-arm64.zip
+          unzip -tq dist/C4-Vault-1.10.0-Windows-x64.zip
+          git add -- engine/car.onnx dist/C4-Vault-1.10.0-Mac-arm64.zip dist/C4-Vault-1.10.0-Windows-x64.zip
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Assemble and verify C4 Vault 1.10.0 model and distribution archives'
+          git push origin HEAD:refs/heads/package/1.10.0
