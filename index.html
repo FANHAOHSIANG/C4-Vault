@@ -1,0 +1,271 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>C4 Vault · 行車紀錄</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f7;color:#152837;font:14px -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums}header,nav,footer,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{background:#102737;color:white;padding:20px 4%}strong{font-size:21px}i{font-style:normal;color:#62ebc6}small{color:#607584;font-size:12px}header small{color:#afc5d0}button,input{font:inherit;accent-color:#087d70}button{border:1px solid #dce4e9;background:white;border-radius:9px;padding:9px 13px;color:inherit;cursor:pointer}button:hover{border-color:#148578}header button{background:#223e50;border:none}.push{margin-left:auto}.main{background:#087568;color:white;border-color:transparent;font-weight:600}button:disabled{opacity:.42;cursor:default}main{margin:24px auto;padding:0 3%;max-width:1540px}nav{margin:0 0 18px}section{display:grid;grid-template-columns:245px 1fr;gap:16px}article,aside,footer{background:white;border:1px solid #dde6eb;border-radius:16px;overflow:hidden}aside{padding:14px}h2{margin:0;font-size:17px}.trip{width:100%;display:block;text-align:left;border:1px solid transparent;line-height:1.8;margin:5px 0}.active{background:#ddf6f0;color:#056858}#trips,.table{height:50vh;overflow:auto}#trips{margin-top:12px}.row{padding:14px 18px}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}td,th{padding:12px 9px;border-bottom:1px solid #ecf0f3;font-size:13px}th{position:sticky;top:0;background:#f6f9fa;color:#54697a}tr:hover{background:#f3fbf8}td:first-child,th:first-child{padding-left:16px}td{color:#334e60}.yes{color:#00836c;font-weight:600}input[type=date]{border:1px solid #dae2e8;padding:5px;border-radius:6px;width:100%;margin-top:12px}footer{margin-top:16px;padding:16px 20px}progress{width:100%;height:8px;accent-color:#087568}#msg{overflow-wrap:anywhere}#parked{color:#94601f}label{cursor:pointer}.hint{padding:24px;color:#647888}#speed{color:#087568} @media(max-width:850px){section{grid-template-columns:1fr}#trips{height:130px}}
+
+#panel{border:1px solid #dae5e9;padding:16px 19px;margin-bottom:15px;background:white;border-radius:14px}
+#panel .row{padding:5px 0;gap:14px}#path{overflow-wrap:anywhere;flex:1;color:#176b63}#panel input[type=number],select{border:1px solid #d3dde1;border-radius:6px;width:77px;padding:6px;font-size:14px;background:white}#panel select{width:auto}
+.limits{background:#eef7f5;border:1px solid #dcebe7;padding:5px 14px;margin:6px 0 10px;border-radius:10px}#rateLive,#recovery{color:#145a57;font-size:13px;line-height:1.6}#live{font-size:13px;color:#15695f}#panel small{display:block;line-height:1.6}#panel label{white-space:nowrap}#pause{color:#99422a}#driveLabel{color:#914415}
+</style>
+<style>
+section.lab{display:block}section.lab h3{margin:3px 0 9px}section.lab output:empty{display:none}section.lab .row{margin:6px 0}.lab{background:#fff;padding:19px;border:1px solid #dce5e9;border-radius:15px;margin-bottom:16px}
+.lab .row{padding:6px 0}.lab em{color:#076a60;background:#dbf5ed;font-size:12px;font-style:normal;border-radius:30px;padding:5px 12px}
+.lab select{width:auto;border-radius:7px;padding:7px;border:1px solid #c7d8e3}.lab small{line-height:1.7;display:block}.lab output{display:block;overflow-wrap:anywhere;padding:12px;background:#edf4f6;border-radius:8px;font-size:13px;margin-top:7px}
+.lab label{white-space:nowrap}.lab .row>button{padding:8px 12px}#aipath{overflow-wrap:anywhere}
+</style><header><strong><i>◉</i> C4 Vault</strong><small>1.10　/　USB-C</small><span class="push" id="link">正在連線</span><button id="openDir">開啟備份資料夾 ↗</button><button id="quit">結束 App</button></header>
+<main><section class="lab"><h3>USB-C ・ 推論模式</h3><output id="linkmode">正在確認 C4…</output><div class="row"><button id="tx">純傳輸 · C4 單機</button><button id="normal">恢復原 JetLink 設定</button></div><small>僅限停妥且輔助關閉。儲存後請在安全停車處手動完整重開 C4。純傳輸期間 JetLink HUD 資料可能中斷。</small><output id="txmsg"></output></section><div class="lab"><div class="row"><h2>手機管理</h2><select id="iplist"></select><button id="phoneon">開啟手機配對</button><button id="phoneoff">關閉手機連線</button></div><small>限可信任的私人網路。iPhone 連到同一網路，用 Safari 開啟下方網址。先核對憑證 SHA-256，無法核對請停止。配對碼限用一次，5 分鐘內有效，連線最長 12 小時。</small><output id="pairinfo" style="white-space:pre-wrap"></output></div><nav><button id="refresh">↻ 重新整理</button><span id="parked"></span><span class="push" id="disk"></span></nav>
+<div id="panel">
+<div class="row"><label><input type="checkbox" id="login" disabled> 登入 Mac 時在背景啟動</label><small id="loginNote">檢查登入項目…</small></div>
+<div class="row"><h2>備份位置</h2><b id="path">讀取設定…</b><button id="choose">選擇資料夾…</button></div>
+<div class="row"><label><input type=checkbox id="auto"> 插入自動備份</label><label id="driveLabel"><input type=checkbox id="drive"> 行車下載（測試）</label><label><input type=checkbox id="loop"> 循環儲存</label><label>上限 <input id="gb" type=number min=1 max=100000 step=1> GB</label></div>
+<div class="limits">
+<div class="row"><b>行車限速</b><label>JetLink 推論　<select id="rate" aria-label="JetLink 行車限速"><option>1 MB/s</option><option>2 MB/s</option><option>3 MB/s</option><option>4 MB/s</option><option>5 MB/s</option></select></label>
+<label>純傳輸上限　<select id="transferRate" aria-label="純傳輸上限"></select></label>
+<label><input type="checkbox" id="adaptive"> 純傳輸動態調速</label></div>
+<small>啟用動態調速時，純傳輸從最高 5 MB/s 起步，依回應時間和實際寫入速度調整。健康檢查異常會暫停，停妥後解除行車限速。</small>
+<div class="row" id="rateLive" role="status">等待傳輸</div></div>
+<div class="row"><b>自動備份</b><span id="ak"></span><button class="push" id="pause">暫停自動備份</button><button class="main" id="commit">儲存設定</button></div>
+<small>循環只清除本版建立的最早備份片段。匯出 ZIP 及既有檔案不列入上限。行車模式需要 JetLink 或純傳輸健康資料，未實測推論延遲。</small>
+<div id="live" role="status"></div><div id="recovery"></div>
+<div class="row"><button id="estimate">估算行車備份速度</button><small id="result">停車後，依上方勾選的種類檢查最近五個完整片段。</small></div></div><div class="lab"><small>純傳輸就緒時，自動備份可與其他片段的自動分析並行。一般模式維持 JetLink 優先。</small>
+<div class="row"><h2>本機分析中心 · 彎道置中 V1.5 / V2</h2><em id="aibadge">讀取中</em><small>離線回放　/　只讀原始資料</small><button class="push" id="ainstall">首次安裝引擎</button></div>
+
+<div class="row"><select id="device"><option value="0">M4 · Core ML 優先</option><option value="-1">CPU</option></select>
+<label><input id="aa" type="checkbox"> 自動分析新片段</label>
+<label><input id="adm" type="checkbox"> 影片含 DM 車內畫面</label>
+<label><input id="roadreview" type="checkbox"> 允許行車分析（純傳輸或已退出 JetLink）</label><button id="aiset">儲存分析設定</button></div>
+<small>新增 PRE 決策、GPS 品質、轉向追蹤、跟車、巡航退出與 C4 負載。自動與接續模式會跳過來源與設定相符的既有片段，請保持兩端 DM 設定一致。<br>V1.5 依既有模型輸出回放，V2 只觀察車道幾何。離線掃描所選目錄下的行車片段，首次也會處理既有備份。分享前請檢查人臉、車牌及地點等個資。DM 只供目視比對。</small>
+<div class="row"><button id="aisel">分析已選片段</button><button id="aiall" class="main">接續未完成片段</button><button id="redo">全部重跑</button><button id="aistop">停止並關閉自動</button><button id="aiopen" class="push">開啟分析資料夾 ↗</button></div>
+<div class="row" style="margin-top:12px"><b>行程分析包</b><button id="aimerge">立即合併已分析行程</button><button id="aitrips">開啟行程包資料夾 ↗</button></div>
+<small>依 C4 行程自動合併報告、CSV 與關鍵短片，每包最多 450 MB。未確認行程結束時，資料停止更新 2 分鐘後於下一輪合併，後續補段會自動更新。合併檔另佔磁碟空間。</small>
+<output id="aimsg">等候中</output></div><section><aside><h2 id="total">行程</h2><input type=date id="date" aria-label="依台灣日期篩選"><div id="trips"></div></aside>
+<article><div class="row"><h2 id="title">選擇一趟行程</h2><small id="id"></small><button class="push" id="probe">檢查所有片段</button></div>
+<div class="table"><table><thead><tr><th><input type=checkbox id="all"> 全選</th><th>台灣時間</th><th>前視</th><th>廣角</th><th>DM</th><th>rlog</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="row"><span id="kinds"></span><span class="push" id="count"></span><button id="export">原檔分包匯出</button><button id="save" class="main">下載所選</button></div></article></section>
+<footer><span id="msg">讀取 C4 本機清單…</span><span class="push" id="speed"></span><button id="stop">暫停</button><progress value="0" max="1"></progress><small>✓ 已存到目標　 · 待檢查　 — 缺檔或寫入中　｜　匯出只包含已下載的選取檔案，每包最多 450 MB。DM 含車內影像。</small></footer>
+<p><small>自動模式每輪完成後等 15 秒再檢查，最新行程與舊行程交替下載。保持 Vault 開啟，拔除前請先暫停並在 Finder 退出磁碟。手動下載和匯出請在停妥後操作。</small></p></main>
+<script>
+const $=id=>document.getElementById(id), msg=t=>$('msg').textContent=t, keys=['road','wide','driver','rlog'], cache=new Map()
+let trips=[],cur,chosen=new Set(),busy=false,stop=false,connected=false
+const date=t=>t?new Date(t*1000+28800000).toISOString().slice(0,19).replace('T',' '):'時間未知'
+const mb=n=>(n/1e6).toFixed(1)+' MB'
+async function api(path,data={}){
+ let r=await fetch(path,{method:'POST',headers:{'X-Vault':'1'},body:JSON.stringify(data)})
+ if(!r.ok)throw Error('App 連線異常')
+ let j=await r.json();if(j.error)throw Error(j.error);return j
+}
+async function task(fn){
+ if(busy)return;busy=true;stop=false;controls()
+ try{await fn()}catch(e){msg(stop?'已暫停，完成檔案已保留':e.message)}
+ finally{busy=false;controls();$('speed').textContent='';document.querySelector('progress').value=0}
+}
+function controls(){
+ for(let id of ['refresh','probe','save','export','all','date','quit'])$(id).disabled=busy||(!cur&& !['refresh','date','quit'].includes(id))
+ $('stop').disabled=!busy
+ document.querySelectorAll('.trip,#rows input,#kinds input').forEach(x=>x.disabled=busy)
+ $('count').textContent=chosen.size+' 段'
+ $('all').checked=!!cur&&chosen.size===cur.segmentFolders.length
+}
+$('kinds').innerHTML=keys.map((k,i)=>'<label><input type=checkbox '+(i===2?'':'checked')+' value="'+k+'">'+['前視','廣角','DM','rlog'][i]+'</label>').join(' ')
+function list(){
+ $('trips').replaceChildren()
+ for(let t of trips){
+ let d=date(t.routeStartEpoch)
+ if($('date').value&&!d.startsWith($('date').value))continue
+ let b=document.createElement('button');b.className='trip'+(t===cur?' active':'')
+ b.innerHTML='<b>'+d.slice(0,16)+'</b><br><small>'+t.segmentFolders.length+' 段　'+t.route.slice(0,8)+'</small>'
+ b.onclick=()=>task(()=>select(t));$('trips').append(b)
+ }
+ if(!$('trips').children.length)$('trips').textContent='沒有相符行程'
+}
+function cell(x){return x?x.Size?(x.Local?'✓ ':'')+mb(x.Size):'—':'·'}
+function draw(){
+ $('rows').replaceChildren();$('id').textContent=cur?.route||'';$('title').textContent=cur?date(cur.routeStartEpoch).slice(0,16):'選擇一趟行程'
+ for(let s of cur?.segmentFolders||[]){
+ let tr=document.createElement('tr')
+ tr.innerHTML='<td><label><input type=checkbox '+(chosen.has(s)?'checked':'')+'> #'+s.split('--').pop()+'</label></td><td>'+date(cur.segmentTimes?.[s]?.startEpoch).slice(-8)+'</td>'+keys.map(K=>'<td id="'+s+K+'"></td>').join('')
+ tr.querySelector('input').onchange=e=>{e.target.checked?chosen.add(s):chosen.delete(s);controls()}
+ $('rows').append(tr);for(let K of keys)paint(s,K)
+ }
+ controls()
+}
+function paint(s,k){let el=$(s+k),x=cache.get(s+k);if(el){el.textContent=cell(x);el.className=x?.Local?'yes':''}}
+function items(ss,all=false){let ks=all?keys:[...document.querySelectorAll('#kinds :checked')].map(x=>x.value);return [...ss].flatMap(S=>ks.map(K=>({S,K})))}
+async function process(op,arr){
+ if(!arr.length)throw Error('請選擇片段與檔案類型')
+ let missing=0,done=0
+ for(let i of arr){
+ if(stop)throw Error('暫停')
+ msg((op==='check'?'檢查':'備份')+' '+(done+1)+' / '+arr.length+'　'+i.S+'　'+i.K)
+ let x=await api(op,{Items:[i]});cache.set(i.S+i.K,x);paint(i.S,i.K);if(!x.Size)missing++;done++
+ }
+ msg((op==='check'?'檢查完成，可讀取 ':'備份完成，目標已有 ')+(done-missing)+' 個檔案，缺少或寫入中 '+missing+' 個')
+}
+async function select(t,probe=true){
+ cur=t;chosen=new Set(t?t.segmentFolders.slice(0,1):[]);list();draw();document.querySelector('.table').scrollTop=0
+ if(t&&probe)await process('check',items(chosen,true))
+}
+async function refresh(auto=false){
+ let a=[],o=0;msg('讀取 C4 本機行程…')
+ do{let p=await api('list',{Offset:o})
+ if(!p.ok||!Array.isArray(p.routes))throw Error('無法讀取行程')
+ for(let t of p.routes){
+ if(!/^[a-zA-Z0-9_-]{1,100}$/.test(t.route))throw Error('異常行程名稱')
+ while(t.segmentsHasMore&&!stop){let q=await api('list',{Route:t.route,Offset:t.segmentFolders.length});if(!q.segments?.length)throw Error('片段清單有變動');t.segmentFolders.push(...q.segments);Object.assign(t.segmentTimes,q.segmentTimes);t.segmentsHasMore=q.hasMore}
+ t.segmentFolders=[...new Set(t.segmentFolders.filter(s=>/^[a-zA-Z0-9_-]{1,100}--[0-9]+$/.test(s)))]
+ if(t.segmentFolders.length)a.push(t)
+ }
+ o=p.nextOffset;if(auto||!p.hasMore)break
+ }while(o&&!stop)
+ if(stop)throw Error('暫停')
+ connected=true;$('link').textContent='● C4 已連線'
+ if(auto){if(a.length)await process('get',items(a[0].segmentFolders));return}
+ trips=a;cache.clear();$('total').textContent='行程 · '+a.length;$('date').value=''
+ if(!a.length)msg('尚無已完成的片段')
+ await select(a.find(t=>t.route===cur?.route)||a[0])
+}
+$('date').onchange=()=>{list();let first=trips.find(t=>date(t.routeStartEpoch).startsWith($('date').value));task(()=>select(first))}
+$('all').onchange=()=>{chosen=new Set($('all').checked?cur.segmentFolders:[]);draw()}
+$('refresh').onclick=()=>task(()=>refresh())
+$('probe').onclick=()=>task(()=>process('check',items(cur.segmentFolders,true)))
+$('save').onclick=()=>task(()=>process('get',items(chosen)))
+$('export').onclick=()=>task(async()=>{msg('匯出 ZIP 中…');let dir=await api('pack',{Items:items(chosen)});msg('已匯出至 '+dir)})
+$('stop').onclick=()=>{stop=true;api('stop')}
+$('openDir').onclick=()=>api('open').catch(e=>msg(e.message))
+$('quit').onclick=async()=>{await api('quit');document.body.textContent='C4 Vault 已結束，可以關閉此頁。'}
+let cfg,active=false,rev=0
+for(let i=1;i<=20;i++)$('transferRate').add(new Option(i+' MB/s',i))
+function loginView(on){
+ $('login').checked=on;$('login').disabled=false
+ $('loginNote').textContent=on?'已設定下次登入靜默啟動。可關閉瀏覽器，請勿按「結束 App」。':'此選項單獨生效。啟用後登入時不會開啟瀏覽器。'
+}
+api('login-status').then(loginView).catch(e=>$('loginNote').textContent=e.message)
+$('login').onchange=async()=>{
+ const on=$('login').checked;$('login').disabled=true
+ try{loginView(await api(on?'login-on':'login-off'))}catch(e){loginView(!on);alert(e.message)}
+}
+$('estimate').onclick=()=>task(async()=>{
+ $('result').textContent='檢查中…'
+ try{
+ await api('park')
+ const ks=[...document.querySelectorAll('#ak :checked')].map(e=>e.value)
+ if(!ks.length)throw Error('請先勾選檔案類型')
+ const p=await api('list',{Offset:0}),t=p.routes?.[0]
+ if(!t)throw Error('尚無行程')
+ let sizes=[]
+ for(let s of t.segmentFolders.slice(0,12)){
+ if(stop)throw Error('已停止')
+ let tm=t.segmentTimes?.[s]
+ if(!tm||tm.endEpoch-tm.startEpoch<58||tm.endEpoch-tm.startEpoch>62)continue
+ let bytes=0
+ for(let K of ks){
+ if(stop)throw Error('已停止')
+ let v=await api('check',{Items:[{S:s,K}]})
+ if(!v.Size){bytes=0;break}
+ bytes+=v.Size
+ }
+ if(bytes)sizes.push(bytes/1e6)
+ if(sizes.length===5)break
+ }
+ if(!sizes.length)throw Error('找不到所選檔案齊全的約一分鐘片段')
+ const avg=sizes.reduce((a,b)=>a+b)/sizes.length,rate=$('rate').selectedIndex+1,sec=avg/rate,tx=Number($('transferRate').value)
+ $('result').textContent=sizes.length+' 段平均 '+avg.toFixed(1)+' MB／分，最大 '+Math.max(...sizes).toFixed(1)+' MB。以設定上限估算，JetLink 約 '+sec.toFixed(1)+' 秒／段，純傳輸約 '+(avg/tx).toFixed(1)+' 秒／段。尚未計入動態降速及連線開銷。'
+ }catch(e){$('result').textContent=e.message}
+})
+for(const el of document.querySelectorAll('#rate,#transferRate,#adaptive'))el.addEventListener('change',()=>$('result').textContent='限速已變更，請重新估算。')
+
+$('ak').innerHTML=$('kinds').innerHTML;$('ak').onchange=()=>$('result').textContent='檔案種類已變更，請重新估算。'
+function display(v,fill=false){
+ if(!fill&&cfg&&(cfg.ID!==v.Config.ID||cfg.GB!==v.Config.GB||cfg.Auto!==v.Config.Auto||cfg.Loop!==v.Config.Loop||cfg.Rate!==v.Config.Rate||cfg.TransferRate!==v.Config.TransferRate||cfg.FixedTransfer!==v.Config.FixedTransfer))fill=true
+ active=v.Active
+ if(fill){
+ cfg=v.Config
+ $('path').textContent=cfg.Path
+ $('auto').checked=cfg.Auto;$('loop').checked=cfg.Loop;$('drive').checked=cfg.Drive
+ $('rate').selectedIndex=cfg.Rate-1;$('transferRate').value=cfg.TransferRate||10;$('adaptive').checked=!cfg.FixedTransfer;$('gb').value=cfg.GB
+ document.querySelectorAll('#ak input').forEach(x=>x.checked=cfg.Kinds.includes(x.value))
+ }
+ $('live').textContent=(v.Online?'已掛載':'等待指定裝置')+'  ·  已管理 '+(v.Used/1e9).toFixed(2)+' / '+v.Config.GB+' GB　'+(v.Config.Auto?(active?'自動備份中':'自動備份已啟用')+'　'+v.Message:'自動備份已關閉')
+ const x=v.Speed||{},h=v.Recovery||{}
+ $('rateLive').textContent=!v.Online?'等待磁碟':!active||!x.Mode?'等候下一次傳輸':x.Mode==='停妥'?'已停妥 ・ 無行車限速':x.Mode+' ・ 目前限速 '+x.Limit+' / '+x.Ceiling+' MB/s ・ '+(x.Adaptive?'動態':'固定')+' ・ 健康回應 '+x.RTTms+' ms'
+ $('recovery').textContent=!v.Config.Auto?'啟用自動備份後，會在重新連線時核對未完成行程。':!h.Checked?'等待連線核對歷次行程':'待傳 '+h.Pending+' 段（含舊行程 '+h.Older+' 段） ・ 暫缺 '+h.Missing+' 檔 ・ C4 未列出 '+h.Lost+' 檔'
+ $('pause').disabled=!v.Config.Auto
+ if(rev&&rev!==v.Revision&&!busy){cache.clear();if(cur)draw()}
+ rev=v.Revision
+}
+async function setting(op){
+ try{
+ let Options={Auto:$('auto').checked,Drive:$('drive').checked,Loop:$('loop').checked,GB:Number($('gb').value),Rate:$('rate').selectedIndex+1,TransferRate:Number($('transferRate').value),FixedTransfer:!$('adaptive').checked,Kinds:['rlog','road','wide','driver'].filter(k=>document.querySelector('#ak [value='+k+']').checked)}
+ if(op==='options'){
+ if(!Number.isInteger(Options.GB)||Options.GB<1||!Options.Kinds.length)throw Error('請輸入正整數 GB 並至少選一種檔案')
+ if(Options.Drive&&!Options.Auto)throw Error('請同時開啟插入自動備份')
+ if(Options.Drive&&!cfg.Drive&&!confirm('行車中會與 JetLink 共用 USB，尚未驗證實車影響。健康資料無效將暫停，無法直接偵測每幀延遲。確定啟用？'))return
+ if(Options.Loop&&(!cfg.Loop||Options.GB<cfg.GB)&&!confirm('下一次下載時會按備份先後永久清除最早的受管理片段，直到符合上限。是否啟用？'))return
+ }
+ let v=await api(op,{Options});display(v,true)
+ if(op==='choose'){cache.clear();draw();msg('位置已記住，請勾選自動備份和循環選項，再儲存設定。')}
+ else msg(op==='pause'?'自動備份已暫停':'設定已儲存')
+ }catch(e){alert(e.message)}
+}
+$('choose').onclick=()=>setting('choose');$('pause').onclick=()=>setting('pause');$('commit').onclick=()=>setting('options')
+async function status(){
+ try{let v=await api('vault');display(v,!cfg);let p=await api('progress');$('disk').textContent=v.Online?'目標可用 '+(p.Free/1e9).toFixed(1)+' GB':'磁碟離線'
+ if((active||busy)&&p.Total&&p.Bytes<p.Total){$('speed').textContent=mb(p.Speed)+'/s';document.querySelector('progress').value=p.Bytes/p.Total}
+ else{$('speed').textContent='';document.querySelector('progress').value=0}
+ }catch{$('link').textContent='App 已離線'}
+}
+async function park(){
+ try{await api('park');$('parked').textContent='已確認停車，可手動下載';$('link').textContent='● C4 已連線'}
+ catch(e){$('parked').textContent='手動下載待停車';if(e.message.includes('無法'))$('link').textContent='連線或車況待確認'}
+}
+status();park();setInterval(status,1200);setInterval(park,5000);task(()=>refresh())
+
+let initialized=false
+async function aiView(){
+ try{let v=await api('ai-status')
+ if(!initialized){$('aa').checked=v.Options.Auto;$('adm').checked=v.Options.DM;$('device').value=v.Options.Device;$('roadreview').checked=!!v.Options.RoadReview;initialized=true}
+ if($('aipath'))$('aipath').textContent=v.Location||'尚未選擇資料夾'
+ $('aimsg').textContent=(v.Options.Auto?'自動分析已開啟':'手動模式')+'　·　已完成 '+v.Count+' 段　'+v.Message
+ $('aibadge').textContent=v.Busy?'正在執行':v.Ready?'已就緒':'尚未安裝'
+ $('aimerge').disabled=v.Busy;$('ainstall').disabled=v.Busy;$('ainstall').textContent=v.Ready?'重新安裝引擎':'首次安裝引擎'
+ for(let id of ['aiall','redo','aisel','aiset','aipick'])if($(id))$(id).disabled=v.Busy||(!v.Ready&&id!=='aipick')
+ }catch(e){$('aimsg').textContent=e.message}
+}
+async function aiOp(op){
+ try{
+ if(op==='ai-install'&&!confirm('將下載 uv、Python 3.12 和固定版本的分析套件到此電腦，需連網並預留約 2 GB。影片不會上傳。是否繼續？'))return
+ if(op==='ai-settings'&&$('adm').checked&&!confirm('DM 車內影像會出現在本機回放及分享 ZIP。請確認有權分享。'))return
+ if(op==='ai-redo'&&!confirm('分析整個目錄並更新同名報告與影像。時間及空間依片段量而定。確定繼續？'))return
+ let AI={RoadReview:$('roadreview').checked,Auto:$('aa').checked,DM:$('adm').checked,Device:Number($('device').value)}
+ if(op==='ai-redo'||op==='ai-all'||op==='ai-selected'){let v=await api('ai-status');if(Object.keys(AI).some(k=>AI[k]!==v.Options[k]))throw Error('請先按「儲存分析設定」')}
+ let Items=op==='ai-selected'?[...chosen].map(S=>({S,K:'rlog'})):[]
+ await api(op,{Items,AI});initialized=false;await aiView()
+ }catch(e){alert(e.message)}
+}
+for(let [id,op] of Object.entries({ainstall:'ai-install',aiset:'ai-settings',aisel:'ai-selected',aiall:'ai-all',redo:'ai-redo',aistop:'ai-stop',aiopen:'ai-open',aimerge:'ai-merge',aitrips:'ai-trips',aipick:'choose'}))if($(id))$(id).onclick=()=>aiOp(op)
+aiView();setInterval(aiView,1700)
+async function mobile(op='phone-list'){
+ try{
+ if(op!=='phone-list')await api(op,{Route:$('iplist').value})
+ let v=await api('phone-list')
+ $('iplist').replaceChildren(...v.ips.map(ip=>new Option(ip,ip)))
+ $('phoneon').disabled=!!v.pair.Address||!v.ips.length
+ $('phoneoff').disabled=!v.pair.Address
+ $('pairinfo').textContent=v.pair.Address?[v.pair.Address,'配對碼　'+v.pair.Code,'SHA-256　'+v.pair.Fingerprint].join('\n'):v.ips.length?'手機連線已關閉':'未找到私人區域網路，連線後請重新整理'
+ }catch(e){$('pairinfo').textContent=e.message}
+}
+$('phoneon').onclick=()=>mobile('phone-start')
+$('phoneoff').onclick=()=>mobile('phone-stop')
+mobile()
+async function transport(mode=''){
+ if(mode&&!confirm('儲存下次開機模式？目前模式不變。請停妥、關閉輔助後再完整重開 C4。'))return
+ try{
+ const v=await api('transport',{Route:mode})
+ if(v.error)throw Error(v.error)
+ const label=s=>s==='transfer'?'純傳輸':'原設定'
+ $('linkmode').textContent='目前 '+label(v.Current)+'　·　下次開機 '+label(v.Pending)+(v.Current==='transfer'?(v.Network&&v.Ready?'　·　本機推論就緒':'　·　等待本機健康資料'):'')
+ if(mode)$('txmsg').textContent='已儲存，完整重開 C4 後生效'
+ }catch(e){$('linkmode').textContent='尚未確認 C4 模式';if(mode)$('txmsg').textContent=e.message}
+}
+$('tx').onclick=()=>transport('transfer')
+$('normal').onclick=()=>transport('normal')
+transport();setInterval(()=>transport(),15000)</script></html>

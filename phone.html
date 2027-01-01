@@ -1,0 +1,125 @@
+<!doctype html><html lang="zh-Hant"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>C4 Vault 手機版</title><style>
+*{box-sizing:border-box}body{background:#eff4f6;color:#142f40;font:16px/1.55 system-ui;margin:0}header{background:#123040;color:white;font-size:21px;font-weight:bold;padding:20px}header span{color:#66e4cf}main{max-width:530px;margin:auto;padding:14px}section{background:white;padding:18px;border-radius:17px;margin-bottom:14px;border:1px solid #dce6eb}button,select,input{font:inherit;border:1px solid #bfced8;border-radius:10px;padding:10px;color:inherit;background:white;max-width:100%}button{background:#057769;color:white;border:none;width:100%;font-weight:bold;margin-top:12px}select{width:100%;height:46px;font-family:Arial,sans-serif;line-height:normal;padding:0 10px;font-size:16px}label{display:block;margin-top:12px}input[type=checkbox]{accent-color:#057769;width:18px;height:18px;vertical-align:middle}small{color:#546e7d;display:block;margin-top:8px}h3{margin:0 0 12px}a{color:#007369;text-decoration:none;font-weight:bold;display:inline-block;padding:8px 18px 4px 0}article{border-top:1px solid #dbe6ea;padding:12px 0;overflow-wrap:anywhere}output{display:block;color:#954218}#status{color:#076e61;margin-bottom:12px}#gb{width:110px}button:disabled{opacity:.48}
+.inbox{padding:16px 16px 8px}.inbox h3{font-size:20px;margin:0}.inbox article{margin-top:14px;padding-bottom:4px}.inbox .when{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.when b{font-size:17px}.chip{color:#00695d;background:#def4ed;border-radius:8px;padding:3px 8px;font-size:13px;font-weight:600}.pending{color:#92551b;background:#fff3d9}
+.inbox small{margin:4px 0;line-height:1.48}.inbox .id{font:13px/1.65 ui-monospace,monospace;letter-spacing:.05px;color:#5b7382}.get{width:100%;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;color:#fff;background:#047365;padding:12px 14px;border-radius:11px;gap:3px 8px;margin-top:8px}.get span{font-size:14px;font-weight:500}.get:active{background:#10453f}.get:focus-visible,summary:focus-visible{outline:3px solid #399bd7}.inbox details{padding-top:6px}.inbox summary{font-size:14px;padding:6px 0;color:#386272;cursor:pointer}.inbox details a{padding:9px 14px 9px 0;font-size:14px}.inbox details div{border-top:1px solid #edeff1}.inbox .minor{border:1px solid #a8ccc5;background:#f2faf8;color:#007364;margin:5px 0 9px}#notice{padding-bottom:6px;color:#00685f}#notice:empty{display:none}#summary{margin-bottom:6px}#mergenote{font-size:14px}#panel section:not(.inbox) h3{font-size:17px}
+.band{background:#edf7f5;border-radius:12px;margin:12px 0;padding:12px}.band label{margin-top:9px}.band select{margin-top:4px;height:46px}#recovery{font-size:14px;color:#116857;margin:10px 0}</style><header><span>◉</span>　C4 Vault</header>
+<main><output id="notice" role="status"></output>
+<section id="pair"><h3>配對 Mac</h3><small>先核對 Mac 顯示的網址與憑證指紋，再輸入 10 位數配對碼。</small><input id="pin" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="配對碼"><button id="connect">連線</button></section>
+<div hidden id="panel"><section class="inbox"><h3>行程分析包</h3><small id="summary"></small><small>每包最多 450 MB，可單獨解壓。僅含報告、分析資料與可用的關鍵短片。</small><div id="list"></div><button class="minor" id="more" hidden>顯示更多行程</button><button class="minor" id="merge" hidden>立即合併已分析行程</button><output id="mergenote" role="status"></output></section><section class="lab"><h3>USB-C ・ 推論模式</h3><output id="linkmode">正在確認 C4…</output><div class="row"><button id="tx">純傳輸 · C4 單機</button><button id="normal">恢復原 JetLink 設定</button></div><small>僅限停妥且輔助關閉。儲存後請在安全停車處手動完整重開 C4。純傳輸期間 JetLink HUD 資料可能中斷。</small><output id="txmsg"></output></section><section><h3>備份位置</h3><div id="status"></div><select id="disk"><option value="mac">Mac 本機</option><option value="usb">隨身碟 / 外接碟</option></select>
+<label>備份上限　<input id="gb" type=number min=1 max=100000 inputmode=numeric> GB</label><label><input type=checkbox id="auto"> 自動備份</label><label><input type=checkbox id="loop"> 循環清除最早的備份</label><small id="detail"></small>
+<div class="band"><b>行車限速</b><label>JetLink 推論<select id="jetRate"></select></label><label>純傳輸上限<select id="usbRate"></select></label><label><input type="checkbox" id="adaptive"> 純傳輸動態調速</label><small>動態調速從最高 5 MB/s 起步，停妥後解除行車限速。</small></div>
+<div id="recovery"></div><small>上限只含受管理的原始備份。切換位置保留舊檔，不搬移資料。請停妥後操作。</small><button id="save">儲存設定</button><output id="result"></output></section>
+</div></main>
+<script>
+const $=s=>document.getElementById(s)
+let data,current,limit=10,last,working=false
+async function post(path,body=''){
+let r=await fetch('/'+path,{method:'POST',body,headers:{'X-Vault':'1'}})
+if(!r.ok){$('panel').hidden=true;$('pair').hidden=false;throw Error('請重新配對，或在 Mac 關閉後重開手機連線')}
+return r.status===204?{}:r.json()}
+for(const [id,n] of [['jetRate',5],['usbRate',20]])for(let i=1;i<=n;i++)$(id).add(new Option(i+' MB/s',i))
+function fill(){
+let d=data.slots[$('disk').value];$('save').disabled=!d?.Online
+$('jetRate').value=d?.Rate||3;$('usbRate').value=d?.TransferRate||10;$('adaptive').checked=!d?.FixedTransfer
+$('gb').value=d?.GB||'';$('auto').checked=!!d?.Auto;$('loop').checked=!!d?.Loop
+$('detail').textContent=!d?'先在 Mac 用備份位置選擇器指定資料夾。':!d.Online?'等待已指定的儲存裝置。':d.Drive?'沿用 Mac 的行車備份設定。':'僅於停妥時備份。'
+$('result').textContent=''
+}
+function node(tag,txt,cls=''){const el=document.createElement(tag);el.textContent=txt;el.className=cls;return el}
+function dateOf(ts){return new Date(ts*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}
+function size(n){return n<1000000?Math.max(1,Math.ceil(n/1000))+' KB':(n/1e6).toFixed(1)+' MB'}
+let lastRender=''
+function render(){
+ const rows=data.trips||[], ready=rows.filter(t=>t.Pack).length
+ const live=data.slots[data.active]?.Online
+ $('summary').textContent=(!live?'等待儲存裝置':!rows.length?'尚無可用行程':ready+' / '+rows.length+' 趟可下載')+(data.busy?' ・ 處理中':'')+' ・ 每 15 秒更新'
+ $('merge').hidden=!live||!rows.some(t=>!t.Pack&&!t.Pending&&t.Count>0)
+ $('merge').disabled=data.busy
+ if($('merge').hidden)$('mergenote').textContent=''
+ const fingerprint=JSON.stringify([data.id,limit,rows,data.reports])
+ if(lastRender===fingerprint)return
+ lastRender=fingerprint
+ const open=new Set(Array.from(document.querySelectorAll('#list details[open]'),d=>d.dataset.key))
+ const reports=new Map()
+ for(const r of data.reports||[]){
+  const route=r.Segment.slice(0,r.Segment.lastIndexOf('--'))
+  if(!reports.has(route))reports.set(route,[])
+  reports.get(route).push(r.Segment)
+ }
+ $('list').replaceChildren();$('more').hidden=limit>=rows.length
+ for(const t of rows.slice(0,limit)){
+  const m=t.Pack,e=document.createElement('article'),head=node('div','','when')
+  const when=m?.Start?dateOf(m.Start):t.Time?(m?'合併於 ':'更新於 ')+dateOf(t.Time):'等候分析'
+  head.append(node('b',when),node('span',m?m.Count+' 段 ・ '+m.Parts.length+' 包':'待完成','chip'+(m?'':' pending')))
+  e.append(head,node('small',t.Route,'id'),node('small',t.Summary+(m?.DM?' ・ 含 DM 車內影像':'')))
+  if(m){
+   for(const [i,p] of m.Parts.entries()){
+    const label=m.Parts.length===1?'下載行程 ZIP':'下載第 '+(i+1)+' / '+m.Parts.length+' 包'
+    const a=node('a',label,'get')
+    a.href='/trip/'+[data.id,t.Route,m.Version,p.Name].map(encodeURIComponent).join('/')
+    a.download=p.Name
+    const range=m.Parts.length===1?'':'#'+p.First+(p.Last===p.First?'':'–'+p.Last)+' · '
+    a.append(node('span',range+size(p.Bytes)))
+    e.append(a)
+   }
+  }
+  const segs=reports.get(t.Route)||[]
+  if(segs.length){
+   const d=document.createElement('details');d.dataset.key=data.id+'/'+t.Route;d.open=open.has(d.dataset.key)
+   d.append(node('summary','查看各段報告（'+segs.length+'）'))
+   const number=s=>Number(s.slice(s.lastIndexOf('--')+2))
+   for(const seg of segs.sort((x,y)=>number(x)-number(y))){
+    const line=document.createElement('div')
+    for(const [label,f] of [['#'+number(seg)+'　查看報告','Report.html'],['單段 ZIP','C4-Share.zip']]){
+     const a=node('a',label);a.href='/report/'+data.id+'/'+seg+'/'+f;line.append(a)
+    }
+    d.append(line)
+   }
+   e.append(d)
+  }
+  $('list').append(e)
+ }
+}
+$('merge').onclick=async()=>{
+ $('merge').disabled=true
+ try{
+  const v=await post('merge',data.id);if(v.error)throw Error(v.error)
+  $('mergenote').textContent='已要求合併。若尚未完成，請在 Mac 查看分析進度。'
+  await refresh()
+ }catch(e){$('mergenote').textContent=e.message;$('merge').disabled=false}
+}
+async function refresh(force=false){
+if(working)return;working=true
+try{data=await post('status');transport();$('pair').hidden=true;$('panel').hidden=false
+let k=JSON.stringify(data.slots)+data.active
+if(force||current!==k){$('disk').value=data.active;current=k;fill();last=null}
+$('status').textContent=(data.active==='mac'?'Mac 本機':'外接碟')+'　·　'+(data.used/1e9).toFixed(2)+' / '+data.slots[data.active].GB+' GB'
+const h=data.recovery||{},x=data.speed||{}
+const rate=data.activeBackup&&x.Mode?(x.Mode==='停妥'?'停妥 ・ 無行車限速':x.Mode+' ・ 限速 '+x.Limit+' / '+x.Ceiling+' MB/s')+' ・ ':''
+$('recovery').textContent=rate+(h.Checked?'待傳 '+h.Pending+' 段（舊行程 '+h.Older+' 段），暫缺 '+h.Missing+' 檔，C4 未列出 '+h.Lost+' 檔':'等待核對行程')
+const keys=new Set((data.trips||[]).filter(t=>t.Pack).map(t=>t.Pack.Version))
+$('notice').textContent=last&&[...keys].some(k=>!last.has(k))?'新的行程分析包已可下載':''
+last=keys;render()
+}catch(e){$('notice').textContent=e.message}finally{working=false}}
+$('connect').onclick=async()=>{try{await post('pair',$('pin').value);$('pin').value='';await refresh(true)}catch(e){$('notice').textContent=e.message}}
+$('disk').onchange=fill;$('more').onclick=()=>{limit+=10;render()}
+$('save').onclick=async()=>{
+let Slot=$('disk').value,GB=Number($('gb').value),Loop=$('loop').checked
+if(!Number.isInteger(GB)||GB<1||GB>100000){$('result').textContent='請輸入 1 至 100000 的整數';return}
+if(Loop&&!confirm('下次備份可能永久刪除最早的受管理片段以符合上限。確定啟用？'))return
+try{let r=await post('save',JSON.stringify({Slot,ID:data.slots[Slot].ID,Current:data.id,GB,Loop,Rate:Number($('jetRate').value),TransferRate:Number($('usbRate').value),FixedTransfer:!$('adaptive').checked,Confirm:Loop,Auto:$('auto').checked}))
+if(r.error)throw Error(r.error);await refresh(true);$('result').textContent='已儲存'}catch(e){$('result').textContent=e.message}}
+refresh().then(()=>{if($('panel').hidden)$('notice').textContent=''});setInterval(()=>{if(!$('panel').hidden&&!document.hidden)refresh()},15000)
+async function transport(mode=''){
+ if(mode&&!confirm('儲存下次開機模式？目前模式不變。請停妥、關閉輔助後再完整重開 C4。'))return
+ try{
+ const v=await post('transport',JSON.stringify({Mode:mode}))
+ if(v.error)throw Error(v.error)
+ const label=s=>s==='transfer'?'純傳輸':'原設定'
+ $('linkmode').textContent='目前 '+label(v.Current)+'　·　下次開機 '+label(v.Pending)+(v.Current==='transfer'?(v.Network&&v.Ready?'　·　本機推論就緒':'　·　等待本機健康資料'):'')
+ if(mode)$('txmsg').textContent='已儲存，完整重開 C4 後生效'
+ }catch(e){$('linkmode').textContent='尚未確認 C4 模式';if(mode)$('txmsg').textContent=e.message}
+}
+$('tx').onclick=()=>transport('transfer')
+$('normal').onclick=()=>transport('normal')
+</script></html>

@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>C4 Vault · 行車紀錄</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f7;color:#152837;font:14px -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums}header,nav,footer,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{background:#102737;color:white;padding:20px 4%}strong{font-size:21px}i{font-style:normal;color:#62ebc6}small{color:#607584;font-size:12px}header small{color:#afc5d0}button,input{font:inherit;accent-color:#087d70}button{border:1px solid #dce4e9;background:white;border-radius:9px;padding:9px 13px;color:inherit;cursor:pointer}button:hover{border-color:#148578}header button{background:#223e50;border:none}.push{margin-left:auto}.main{background:#087568;color:white;border-color:transparent;font-weight:600}button:disabled{opacity:.42;cursor:default}main{margin:24px auto;padding:0 3%;max-width:1540px}nav{margin:0 0 18px}section{display:grid;grid-template-columns:245px 1fr;gap:16px}article,aside,footer{background:white;border:1px solid #dde6eb;border-radius:16px;overflow:hidden}aside{padding:14px}h2{margin:0;font-size:17px}.trip{width:100%;display:block;text-align:left;border:1px solid transparent;line-height:1.8;margin:5px 0}.active{background:#ddf6f0;color:#056858}#trips,.table{height:50vh;overflow:auto}#trips{margin-top:12px}.row{padding:14px 18px}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}td,th{padding:12px 9px;border-bottom:1px solid #ecf0f3;font-size:13px}th{position:sticky;top:0;background:#f6f9fa;color:#54697a}tr:hover{background:#f3fbf8}td:first-child,th:first-child{padding-left:16px}td{color:#334e60}.yes{color:#00836c;font-weight:600}input[type=date]{border:1px solid #dae2e8;padding:5px;border-radius:6px;width:100%;margin-top:12px}footer{margin-top:16px;padding:16px 20px}progress{width:100%;height:8px;accent-color:#087568}#msg{overflow-wrap:anywhere}#parked{color:#94601f}label{cursor:pointer}.hint{padding:24px;color:#647888}#speed{color:#087568} @media(max-width:850px){section{grid-template-columns:1fr}#trips{height:130px}}
+
+#panel{border:1px solid #dae5e9;padding:16px 19px;margin-bottom:15px;background:white;border-radius:14px}
+#panel .row{padding:5px 0;gap:14px}#path{overflow-wrap:anywhere;flex:1;color:#176b63}#panel input[type=number],select{border:1px solid #d3dde1;border-radius:6px;width:77px;padding:6px;font-size:14px;background:white}#panel select{width:auto}
+#live{font-size:13px;color:#15695f}#panel small{display:block;line-height:1.6}#panel label{white-space:nowrap}#pause{color:#99422a}#driveLabel{color:#914415}
+</style>
+<style>
+.lab{background:#fff;padding:19px;border:1px solid #dce5e9;border-radius:15px;margin-bottom:16px}
+.lab .row{padding:6px 0}.lab em{color:#076a60;background:#dbf5ed;font-size:12px;font-style:normal;border-radius:30px;padding:5px 12px}
+.lab select{width:auto;border-radius:7px;padding:7px;border:1px solid #c7d8e3}.lab small{line-height:1.7;display:block}.lab output{display:block;overflow-wrap:anywhere;padding:12px;background:#edf4f6;border-radius:8px;font-size:13px;margin-top:7px}
+.lab label{white-space:nowrap}.lab .row>button{padding:8px 12px}#aipath{overflow-wrap:anywhere}
+</style><header><strong><i>◉</i> C4 Vault</strong><small>1.10　/　Windows 分析站</small><button class="push" id="quit">結束 App</button></header>
+<main style="max-width:990px"><div class="lab">
+<div class="row"><h2>本機分析中心 · 彎道置中 V1.5 / V2</h2><em id="aibadge">讀取中</em><small>離線回放　/　只讀原始資料</small><button class="push" id="ainstall">首次安裝引擎</button></div>
+<div class="row"><button id="aipick">選擇 C4 Vault 資料夾</button><small id="aipath"></small></div>
+<div class="row"><select id="device"><option value="0">DirectML · GPU 0</option><option value="1">DirectML · GPU 1</option><option value="2">DirectML · GPU 2</option><option value="3">DirectML · GPU 3</option><option value="-1">CPU</option></select>
+<label><input id="aa" type="checkbox"> 自動分析新片段</label>
+<label><input id="adm" type="checkbox"> 影片含 DM 車內畫面</label>
+<button id="aiset">儲存分析設定</button></div>
+<small>新增 CPU 核心、程序負載、PRE 決策、GPS 品質、轉向追蹤、跟車、巡航退出與 C4 負載。自動與接續模式會跳過來源與設定相符的既有片段，請保持兩端 DM 設定一致。<br>V1.5 依既有模型輸出回放，V2 只觀察車道幾何。離線掃描所選目錄下的行車片段，首次也會處理既有備份。分享前請檢查人臉、車牌及地點等個資。DM 只供目視比對。</small>
+<div class="row"><button id="aiall" class="main">接續未完成片段</button><button id="redo">全部重跑</button><button id="aistop">停止並關閉自動</button><button id="aiopen" class="push">開啟分析資料夾 ↗</button></div>
+<div class="row" style="margin-top:12px"><b>行程分析包</b><button id="aimerge">立即合併已分析行程</button><button id="aitrips">開啟行程包資料夾 ↗</button></div>
+<small>依 C4 行程自動合併報告、CSV 與關鍵短片，每包最多 450 MB。未確認行程結束時，資料停止更新 2 分鐘後於下一輪合併，後續補段會自動更新。合併檔另佔磁碟空間。</small>
+<output id="aimsg">等候中</output></div><article class="lab"><h2>讀取 Mac 備份</h2><p>插入隨身碟，選擇含有多個行車片段的 C4 Vault 目錄。分析結果會儲存在同一顆磁碟的 C4-Analysis 資料夾。若 Mac 尚未完成補傳，會先跳過該段。</p><small>預設選擇 DirectML 介面卡 0。多顯卡請檢查工作管理員的 GPU 使用率。無法載入硬體後端時會改用 CPU。停止 App 前請先停止分析。</small></article></main>
+<script>const $=id=>document.getElementById(id);let chosen=new Set();$('quit').onclick=async()=>{await api('quit');document.body.textContent='App 已結束。'}
+async function api(path,data={}){
+ let r=await fetch(path,{method:'POST',headers:{'X-Vault':'1'},body:JSON.stringify(data)})
+ if(!r.ok)throw Error('App 連線異常')
+ let j=await r.json();if(j.error)throw Error(j.error);return j
+}
+
+let initialized=false
+async function aiView(){
+ try{let v=await api('ai-status')
+ if(!initialized){$('aa').checked=v.Options.Auto;$('adm').checked=v.Options.DM;$('device').value=v.Options.Device;initialized=true}
+ if($('aipath'))$('aipath').textContent=v.Location||'尚未選擇資料夾'
+ $('aimsg').textContent=(v.Options.Auto?'自動分析已開啟':'手動模式')+'　·　已完成 '+v.Count+' 段　'+v.Message
+ $('aibadge').textContent=v.Busy?'正在執行':v.Ready?'已就緒':'尚未安裝'
+ $('aimerge').disabled=v.Busy;$('ainstall').disabled=v.Busy;$('ainstall').textContent=v.Ready?'重新安裝引擎':'首次安裝引擎'
+ for(let id of ['aiall','redo','aisel','aiset','aipick'])if($(id))$(id).disabled=v.Busy||(!v.Ready&&id!=='aipick')
+ }catch(e){$('aimsg').textContent=e.message}
+}
+async function aiOp(op){
+ try{
+ if(op==='ai-install'&&!confirm('將下載 uv、Python 3.12 和固定版本的分析套件到此電腦，需連網並預留約 2 GB。影片不會上傳。是否繼續？'))return
+ if(op==='ai-settings'&&$('adm').checked&&!confirm('DM 車內影像會出現在本機回放及分享 ZIP。請確認有權分享。'))return
+ if(op==='ai-redo'&&!confirm('分析整個目錄並更新同名報告與影像。時間及空間依片段量而定。確定繼續？'))return
+ let AI={Auto:$('aa').checked,DM:$('adm').checked,Device:Number($('device').value)}
+ if(op==='ai-redo'||op==='ai-all'||op==='ai-selected'){let v=await api('ai-status');if(Object.keys(AI).some(k=>AI[k]!==v.Options[k]))throw Error('請先按「儲存分析設定」')}
+ let Items=op==='ai-selected'?[...chosen].map(S=>({S,K:'rlog'})):[]
+ await api(op,{Items,AI});initialized=false;await aiView()
+ }catch(e){alert(e.message)}
+}
+for(let [id,op] of Object.entries({ainstall:'ai-install',aiset:'ai-settings',aisel:'ai-selected',aiall:'ai-all',redo:'ai-redo',aistop:'ai-stop',aiopen:'ai-open',aimerge:'ai-merge',aitrips:'ai-trips',aipick:'choose'}))if($(id))$(id).onclick=()=>aiOp(op)
+aiView();setInterval(aiView,1700)
+</script></html>
