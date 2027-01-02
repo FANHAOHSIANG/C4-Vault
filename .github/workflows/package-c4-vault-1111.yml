@@ -1,7 +1,7 @@
-name: Validate C4 Vault 1.11.1
+name: Validate C4 Vault 1.11.1 on macOS 15 and Windows
 on:
   push:
-    branches: [package/1.11.1]
+    branches: [package/1.11.1-mac15]
     paths: [.github/workflows/package-c4-vault-1111.yml]
 permissions:
   contents: read
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, windows-2025]
+        os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -37,7 +37,7 @@ jobs:
   package:
     needs: native
     if: github.repository == 'FANHAOHSIANG/C4-Vault' && github.repository_id == '1520694612' && github.event.repository.private == false
-    runs-on: macos-26
+    runs-on: macos-15
     permissions:
       contents: write
     timeout-minutes: 12
@@ -53,7 +53,7 @@ jobs:
       - name: Assemble and check installers
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = 'refs/heads/package/1.11.1'
+          test "$GITHUB_REF" = 'refs/heads/package/1.11.1-mac15'
           bash build.sh
           python3 packaging/archives.py
           ditto -x -k dist/C4-Vault-1.11.1-Mac-arm64.zip appcheck
@@ -64,5 +64,5 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'C4 Vault 1.11.1: verified desktop packages'
-          git push origin HEAD:refs/heads/package/1.11.1
+          git push origin HEAD:refs/heads/package/1.11.1-mac15
 
