@@ -171,6 +171,29 @@ type reportEntry struct {
 	Time    int64
 }
 
+func readableReport(p string) bool {
+	stamp := filepath.Join(p, "finished.txt")
+	if !regular(stamp) {
+		return false
+	}
+	st, e := os.Lstat(stamp)
+	if e != nil || st.Size() > 4096 {
+		return false
+	}
+	raw, e := os.ReadFile(stamp)
+	fields := strings.SplitN(string(raw), "|", 4)
+	if e != nil || len(fields) != 4 {
+		return false
+	}
+	opts := info().Options
+	if fields[1] == "true" && !opts.DM {
+		return false
+	}
+	if fields[0] == "1.5" {
+		return fields[1] == "true" || fields[1] == "false"
+	}
+	return opts.VSM && fields[1] == "false" && fields[0] == profile(config().Path, true)
+}
 func reports(a Settings) []reportEntry {
 	out := []reportEntry{}
 	root := filepath.Join(a.Path, "C4-Analysis")
@@ -183,7 +206,7 @@ func reports(a Settings) []reportEntry {
 			continue
 		}
 		p := filepath.Join(root, d.Name())
-		if !regular(filepath.Join(p, "finished.txt")) {
+		if !readableReport(p) {
 			continue
 		}
 		f, e := os.Lstat(filepath.Join(p, "Report.html"))
@@ -195,7 +218,7 @@ func reports(a Settings) []reportEntry {
 	return out
 }
 
-var movie = regexp.MustCompile(`^clip-[0-9]{2}-[0-9]+\.[0-9]s\.mp4$`)
+var movie = regexp.MustCompile(`^(?:vsm|clip)-[0-9]{2}-[0-9]+\.[0-9]s\.mp4$`)
 
 func serveTrip(w http.ResponseWriter, r *http.Request) {
 	s := strings.Split(r.URL.Path, "/")
@@ -234,7 +257,7 @@ func serveReport(w http.ResponseWriter, r *http.Request) {
 	root := filepath.Join(a.Path, "C4-Analysis")
 	dir := filepath.Join(root, s[3])
 	name := s[4]
-	if !safeDir(root) || !safeDir(dir) || !regular(filepath.Join(dir, "finished.txt")) {
+	if !safeDir(root) || !safeDir(dir) || !readableReport(dir) {
 		http.NotFound(w, r)
 		return
 	}
@@ -242,7 +265,7 @@ func serveReport(w http.ResponseWriter, r *http.Request) {
 	case name == "Report.html":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; sandbox allow-same-origin")
-	case movie.MatchString(name):
+	case movie.MatchString(name) && (!strings.HasPrefix(name, "vsm-") || vsmPrefs()):
 		w.Header().Set("Content-Type", "video/mp4")
 	case name == "C4-Share.zip":
 		w.Header().Set("Content-Type", "application/zip")

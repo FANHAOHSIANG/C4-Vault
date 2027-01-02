@@ -3,6 +3,8 @@ set -eu
 cd "$(dirname "$0")"
 export GOFLAGS=-buildvcs=false
 cmp trips.go win/trips.go
+cmp vsm.go win/vsm.go
+cmp resume.go win/resume.go
 go vet .
 go test ./...
 app='build/mac/C4 Vault.app'

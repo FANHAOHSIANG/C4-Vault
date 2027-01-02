@@ -28,7 +28,7 @@ const tripQuiet = 2 * time.Minute
 
 var routeID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$")
 var generationID = regexp.MustCompile("^set-[0-9]+$")
-var reportAsset = regexp.MustCompile(`^(Report\.html|TripSegment\.json|[A-Za-z0-9_-]+\.csv|clip-[0-9]{2}-[0-9]+\.[0-9]s\.mp4)$`)
+var reportAsset = regexp.MustCompile(`^(Report\.html|TripSegment\.json|[A-Za-z0-9_-]+\.csv|(?:vsm|clip)-[0-9]{2}-[0-9]+\.[0-9]s\.mp4)$`)
 
 func splitSegment(s string) (string, int, bool) {
 	i := strings.LastIndex(s, "--")
@@ -43,6 +43,9 @@ type segmentInfo struct {
 	Start         int64
 	End           bool
 	Events, Clips int
+	VSM           bool `json:",omitempty"`
+	VSMEvents     int  `json:",omitempty"`
+	VSMClips      int  `json:",omitempty"`
 }
 type segmentInput struct {
 	Name   string
@@ -65,9 +68,13 @@ type tripManifest struct {
 	Start, PackTime             int64
 	Count, First, Last, Missing int
 	Closed, DM                  bool
+	VSM                         bool
+	VSMProfile                  string `json:",omitempty"`
+	VSMEvents, VSMClips         int
 	Parts                       []tripPart
 }
 type routeWork struct {
+	VSMProfile         string
 	Route              string
 	Sources            []segmentInput
 	Start, Changed     int64
@@ -158,6 +165,8 @@ func segmentPath(dir, seg string) string { return filepath.Join(tripBase(dir), s
 func tripScan(dir string, dm bool, only ...string) (map[string]*routeWork, error) {
 	root := tripBase(dir)
 	groups := map[string]*routeWork{}
+	useVSM := vsmPrefs()
+	schema := profile(dir, useVSM)
 	if !safeDir(root) {
 		return groups, nil
 	}
@@ -187,7 +196,7 @@ func tripScan(dir string, dm bool, only ...string) (map[string]*routeWork, error
 		var sig string
 		live := false
 		if safeDir(source) {
-			sig = sources(source, dm)
+			sig = sources(source, dm || useVSM)
 			live = regular(filepath.Join(source, receiving))
 			if ls, e := os.ReadDir(source); e == nil {
 				for _, f := range ls {
@@ -206,7 +215,7 @@ func tripScan(dir string, dm bool, only ...string) (map[string]*routeWork, error
 		}
 		g := groups[route]
 		if g == nil {
-			g = &routeWork{Route: route}
+			g = &routeWork{Route: route, VSMProfile: schema}
 			groups[route] = g
 			var h routeHints
 			hp := filepath.Join(root, "TripInputs")
@@ -236,11 +245,11 @@ func tripScan(dir string, dm bool, only ...string) (map[string]*routeWork, error
 		}
 		b, e := os.ReadFile(stamp)
 		bits := strings.SplitN(string(b), "|", 4)
-		if e != nil || len(bits) != 4 || bits[0] != "1.5" || (bits[1] != "false" && bits[1] != "true") || (!dm && bits[1] == "true") {
+		if e != nil || len(bits) != 4 || schema == "" || (bits[0] != schema && (sig != "" || bits[0] != "1.5")) || (bits[1] != "false" && bits[1] != "true") || (!dm && bits[1] == "true") {
 			g.Pending++
 			continue
 		}
-		if sig != "" && !sameInputs(string(b), fmt.Sprintf("1.5|%t|0|%s", dm, sig)) {
+		if sig != "" && !sameInputs(string(b), fmt.Sprintf("%s|%t|0|%s", schema, dm, sig)) {
 			g.Pending++
 			continue
 		}
@@ -252,7 +261,10 @@ func tripScan(dir string, dm bool, only ...string) (map[string]*routeWork, error
 			continue
 		}
 		var meta segmentInfo
-		tinyJSON(filepath.Join(target, "TripSegment.json"), &meta)
+		if !tinyJSON(filepath.Join(target, "TripSegment.json"), &meta) && strings.HasPrefix(bits[0], "1.11-vsm:") {
+			// Missing optional metadata must not disable access checks on an existing side-window package.
+			meta.VSM = true
+		}
 		g.Sources = append(g.Sources, segmentInput{name, n, meta, bits[1] == "true", fmt.Sprintf("%x:%d:%d:%d", sha256.Sum256(b), z.Size(), z.ModTime().UnixMilli(), st.ModTime().UnixMilli())})
 		g.Changed = max(g.Changed, z.ModTime().Unix())
 	}
@@ -290,6 +302,12 @@ func (g *routeWork) manifest() tripManifest {
 		}
 		prior = s.Number
 		m.DM = m.DM || s.DM
+		m.VSM = m.VSM || s.Meta.VSM
+		m.VSMEvents += s.Meta.VSMEvents
+		m.VSMClips += s.Meta.VSMClips
+	}
+	if m.VSM {
+		m.VSMProfile = g.VSMProfile
 	}
 	m.Missing = max(m.Last, g.LastKnown) + 1 - unique
 	m.Closed = end.Meta.End && m.Missing == 0 && unique == m.Count && g.Pending == 0
@@ -333,7 +351,7 @@ func published(dir, route string) (tripManifest, bool) {
 // Never serve arbitrary filenames supplied in URLs or copied disk metadata.
 func tripDownload(dir, route, version, name string, dm bool) (string, bool) {
 	m, ok := published(dir, route)
-	if !ok || m.Version != version || m.DM && !dm {
+	if !ok || m.Version != version || m.DM && !dm || m.VSM && (!vsmPrefs() || m.VSMProfile == "" || m.VSMProfile != profile(dir, true)) {
 		return "", false
 	}
 	for _, p := range m.Parts {
@@ -437,11 +455,15 @@ func inspectUnit(dir string, s segmentInput) (tripUnit, error) {
 	if seen["tripsegment.json"] {
 		ev = strconv.Itoa(s.Meta.Events)
 	}
-	u.Row = fmt.Sprintf("<tr><td>#%d</td><td>%s</td><td>%d</td><td><a href=\"%s/Report.html\">開啟報告</a></td></tr>\n", s.Number, ev, clips, s.Name)
+	vs := "—"
+	if s.Meta.VSM {
+		vs = fmt.Sprintf("%d 件 / %d 片", s.Meta.VSMEvents, s.Meta.VSMClips)
+	}
+	u.Row = fmt.Sprintf("<tr><td>#%d</td><td>%s</td><td>%d</td><td>%s</td><td><a href=\"%s/Report.html\">開啟報告</a></td></tr>\n", s.Number, ev, clips, vs, s.Name)
 	return u, nil
 }
 func indexHead(m tripManifest, num, total int) string {
-	return fmt.Sprintf(`<!doctype html><html lang="zh-Hant"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>C4 Vault · %s</title><style>body{margin:5%% auto;padding:0 16px;max-width:760px;color:#153546;font:16px/1.6 system-ui}table{width:100%%;text-align:left}td,th{border-bottom:1px solid #d6e2e6;padding:.6em .2em}a,b{color:#007668}p{overflow-wrap:anywhere}</style><b>C4 VAULT　/　%04d of %04d</b><h2>行程分析索引</h2><p>%s　·　%s　·　共 %d 段</p><p>本包可單獨解壓。事件數為待覆核的候選，舊版未記錄時顯示 —。</p><table><tr><th>片段</th><th>事件</th><th>短片</th><th>分析</th></tr>`, html.EscapeString(m.Route), num, total, html.EscapeString(m.Route), scope(m), m.Count)
+	return fmt.Sprintf(`<!doctype html><html lang="zh-Hant"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>C4 Vault · %s</title><style>body{margin:5%% auto;padding:0 16px;max-width:760px;color:#153546;font:16px/1.6 system-ui}table{width:100%%;text-align:left}td,th{border-bottom:1px solid #d6e2e6;padding:.6em .2em}a,b{color:#007668}p{overflow-wrap:anywhere}</style><b>C4 VAULT　/　%04d of %04d</b><h2>行程分析索引</h2><p>%s　·　%s　·　共 %d 段</p><p>本包可單獨解壓。事件數為待覆核的候選，舊版未記錄時顯示 —。</p><table><tr><th>片段</th><th>事件</th><th>短片</th><th>VSM</th><th>分析</th></tr>`, html.EscapeString(m.Route), num, total, html.EscapeString(m.Route), scope(m), m.Count)
 }
 
 const indexEnd = "</table></html>"

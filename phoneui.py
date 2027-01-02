@@ -10,6 +10,7 @@ with sync_playwright() as p:
  t=b.new_page(viewport={'width':390,'height':844},device_scale_factor=2);errors=[];t.on('pageerror',lambda e:errors.append(e));t.set_default_timeout(15000)
  slots={k:dict(ID=k,GB=50,Loop=False,Auto=True,Online=True,Drive=True,Rate=3,TransferRate=10,FixedTransfer=False) for k in ['mac','usb']}
  rows=[row('00000003--3333333333',1798761600,[(0,22,156200000)]),row('00000004--4444444444',1798680000,[(0,46,447005500),(47,72,198400000)]),dict(Route='00000005--5555555555',Time=1798671300,Count=8,Pending=0,Summary='等待合併',Pack=None)]
+ rows[0]['Pack'].update(VSM=True,VSMEvents=5,VSMClips=2)
  state=dict(slots=slots,activeBackup=True,speed=dict(Mode='純傳輸',Limit=6,Ceiling=10),recovery=dict(Checked=1,Pending=4,Older=2,Missing=1,Lost=0),active='mac',id='mac',used=1e10,busy=False,trips=rows,reports=[dict(Segment=row['Route']+'--'+str(i),Time=row['Time']) for row in rows for i in range(row['Count'])])
  def serve(r):
   if r.request.url.endswith('/'):return r.fulfill(content_type='text/html',body=open('phone.html').read())
@@ -27,6 +28,7 @@ with sync_playwright() as p:
    return r.fulfill(json={})
   return r.fulfill(json=state)
  t.route('https://localhost/**',serve);t.goto('https://localhost/');t.wait_for_selector('.get')
+ assert 'VSM 5 件 / 2 支側窗短片' in t.locator('article').first.inner_text()
  assert t.locator('article').count()==3 and t.locator('.get:visible').count()==3 and not t.locator('details a:visible').count()
  assert t.locator('.get').nth(2).get_attribute('href').endswith('4444444444-002-of-002.zip')
  t.evaluate("""document.querySelector('header').append('　·　示範資料')""");t.screenshot(path='../mockphone110.png')
