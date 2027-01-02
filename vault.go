@@ -331,7 +331,9 @@ func screen() View {
 	}
 	return v
 }
-func usb() bool {
+var usb = connectedUSB
+
+func connectedUSB() bool {
 	if runtime.GOOS != "darwin" {
 		return true
 	}
