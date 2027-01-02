@@ -5,7 +5,7 @@ import capnp,zstandard as zs,numpy as np
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from curves import Review
-import diagnostics, vsm
+import diagnostics, vsm, track_review
 LOG=capnp.load(str(HERE/'log.capnp'))
 IDS={0x165,0x16a,0x1ba,0x1e5,0x2fa,0x413,0x4eb}
 CAMS={'roadEncodeIdx':'f','wideRoadEncodeIdx':'e','driverEncodeIdx':'d'}
@@ -19,7 +19,7 @@ def tab(path,fields,rows):
  with path.open('w',encoding='utf-8-sig',newline='') as f:
   w=csv.writer(f);w.writerow(fields.split())
   for row in rows:w.writerow(["'"+v if isinstance(v,str) and v.startswith(('=','+','-','@')) else v for v in row])
-def parse(path):
+def parse(path,inventory=None):
  review=Review();data=defaultdict(list);idx=defaultdict(dict);counts=Counter()
  with path.open('rb') as f:
   reader=zs.ZstdDecompressor().stream_reader(f) if path.suffix=='.zst' else bz2.BZ2File(f) if path.suffix=='.bz2' else f
@@ -39,6 +39,7 @@ def parse(path):
    if q.timestampSof:idx[CAMS[w]][int(q.segmentId)]=q.timestampSof/1e9
   elif w=='can':
    for c in e.can:
+    if inventory is not None:inventory.feed(t,c)
     if c.address in IDS:
      tag=f'{c.src}/0x{c.address:X}';counts[tag]+=1
      data['can'].append((t,tag,c.dat.hex()))
@@ -48,6 +49,7 @@ def parse(path):
    data['car'].append((t,c.vEgo*3.6,c.steeringAngleDeg,c.aEgo,c.yawRate,c.steeringPressed,c.leftBlinker or c.rightBlinker,c.leftBlindspotOem if c.blindspotSplitSourcesValid else c.leftBlindspot,c.rightBlindspotOem if c.blindspotSplitSourcesValid else c.rightBlindspot,c.leftRearLongDist,c.rightRearLongDist,c.blindspotSplitSourcesValid))
   elif w=='radarState':
    r=e.radarState
+   data['published_tracks'].append((t,track_review.tracks(r)))
    data['radar'].append((t,*[round(l.dRel,2) if l.status and l.radar else '' for l in (r.leadLeft,r.leadOne,r.leadRight)]))
   elif w=='carControl':data['ctrl'].append((t,e.carControl.latActive,e.carControl.longActive))
   elif w=='modelV2':
@@ -235,13 +237,15 @@ def process(folder,args):
    p=folder/(k+'camera.'+ext)
    if p.is_file() and not p.is_symlink() and p.stat().st_size:files[k]=p;break
  log('讀取車況與 CAN')
- data,idx,counts,review=parse(path);base=min([x.get(0,data['car'][0][0]) for x in idx.values()]+[data['car'][0][0]])
+ inventory=track_review.Inventory()
+ data,idx,counts,review=parse(path,inventory);base=min([x.get(0,data['car'][0][0]) for x in idx.values()]+[data['car'][0][0]])
  events=[];notes=[];hits=[];sync={};length=0;provider='沒有影片'
  with tempfile.TemporaryDirectory(dir=report) as tmp:
   out=Path(tmp)
   curve_html=review.write(out,base,events,tab)
   marks,speed=analyze(data,base,out,events)
   curve_html+=diagnostics.write(data,base,out,events,tab,nearest)
+  curve_html+=track_review.report(inventory,data,base,out,events,tab)
   side_review=None;special=[];vsm_events=[];panel=''
   if files:
    det=Detector(args.device)
@@ -291,7 +295,7 @@ def process(folder,args):
       cross.append([tag,cam,side,j,len(yes),sum(v>1 for v in yes),len(no),sum(v>1 for v in no)])
   tab(out/'cross.csv','bus_id camera side byte_0based detection_bins varied_with other_bins varied_other',cross)
   clips=[];chosen=[]
-  for t,label in sorted(ev,key=lambda e:(-1 if any(k in e[1] for k in ("AEB","FCW","故障","前車等速","退出")) else 0 if ('方向盤' in e[1] or '彎道' in e[1] or 'V1.5' in e[1] or 'V2' in e[1] or '車身估計' in e[1]) else 1 if ('PRE' in e[1] or 'NOO' in e[1] or 'ATC' in e[1]) else 2,e[0])):
+  for t,label in sorted(ev,key=lambda e:(-1 if any(k in e[1] for k in ("AEB","FCW","故障","前車等速","退出")) else 0 if ('方向盤' in e[1] or '彎道' in e[1] or 'V1.5' in e[1] or 'V2' in e[1] or '車身估計' in e[1]) else 1 if ('追蹤中斷' in e[1] or '切入風險' in e[1] or 'PRE' in e[1] or 'NOO' in e[1] or 'ATC' in e[1]) else 2,e[0])):
    at=t-base
    if label.startswith('VSM ') or not 0<=at<length or any(abs(v-at)<5 for v in chosen):continue
    chosen.append(at)

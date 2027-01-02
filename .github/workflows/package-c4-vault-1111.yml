@@ -1,0 +1,68 @@
+name: Validate C4 Vault 1.11.1
+on:
+  push:
+    branches: [package/1.11.1]
+    paths: [.github/workflows/package-c4-vault-1111.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'FANHAOHSIANG/C4-Vault' && github.repository_id == '1520694612' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.24.4'
+          cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Run offline replay and track tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then req=x86_64-pc-windows-msvc; else req=aarch64-apple-darwin; fi
+          python -m pip install --only-binary=:all: -r "engine/$req.txt"
+          python -I -B -X utf8 tests/test_track_review.py
+          python -I -B -X utf8 tests/test_vsm.py
+          python -I -B -X utf8 tests/native_smoke.py
+  package:
+    needs: native
+    if: github.repository == 'FANHAOHSIANG/C4-Vault' && github.repository_id == '1520694612' && github.event.repository.private == false
+    runs-on: macos-26
+    permissions:
+      contents: write
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.24.4'
+          cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Assemble and check installers
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = 'refs/heads/package/1.11.1'
+          bash build.sh
+          python3 packaging/archives.py
+          ditto -x -k dist/C4-Vault-1.11.1-Mac-arm64.zip appcheck
+          codesign --verify --strict --deep "appcheck/C4-Vault-1.11.1/C4 Vault.app"
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+          for file in dist/C4-Vault-1.11.1-*.zip; do unzip -tq "$file"; done
+          git add -- dist/C4-Vault-1.11.1-*.zip dist/SHA256SUMS
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'C4 Vault 1.11.1: verified desktop packages'
+          git push origin HEAD:refs/heads/package/1.11.1
+

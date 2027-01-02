@@ -6,7 +6,7 @@ import os
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.11.0'
+VERSION = '1.11.1'
 WEIGHTS = {
     'car.onnx': 'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063',
     'v_asm_model.onnx': '00247ede5159dff9a0768c171095711d40f1ee109ac7b5e24adce344fe4ba6f9',

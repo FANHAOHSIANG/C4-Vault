@@ -1,11 +1,13 @@
-# C4 Vault 1.11.0
+# C4 Vault 1.11.1
+
+新增 sensor-inventory.csv 和 track-gaps.csv，列出候選訊號與左右及前方目標中斷時間。切入風險和中斷事件會加入原有影片擷取佇列。原有報告不會自動重跑，請在本機分析中心重新分析需要的片段。封包長度僅供初篩，尚未驗證 IONIQ 5 原廠物件格式。
 
 Mac mini M4 透過 USB-C 網路從 C4 自動備份行車資料。Windows 分析站可以接續分析同一顆隨身碟。此版本為實驗性測試版，請停妥後進行設定。
 
 ## 安裝
 
-- [Mac arm64](dist/C4-Vault-1.11.0-Mac-arm64.zip) 使用臨時簽章，未經 Apple 公證。
-- [Windows x64](dist/C4-Vault-1.11.0-Windows-x64.zip) 只分析已下載的檔案，程式未簽章。
+- [Mac arm64](dist/C4-Vault-1.11.1-Mac-arm64.zip) 使用臨時簽章，未經 Apple 公證。
+- [Windows x64](dist/C4-Vault-1.11.1-Windows-x64.zip) 只分析已下載的檔案，程式未簽章。
 - [安裝包校驗值](dist/SHA256SUMS) 與 [完整操作說明](guide.txt)。
 
 ## 1.11 側窗分析
