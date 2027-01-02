@@ -1,0 +1,93 @@
+name: Validate C4 Vault 1.11.0 on macOS 26
+on:
+  push:
+    branches: [package/1.11.0-macos26]
+    paths: [.github/workflows/package-c4-vault-111.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'FANHAOHSIANG/C4-Vault' && github.repository_id == '1520694612' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Check local package contents and media dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          python - <<'PY'
+          import sys, platform, zipfile, subprocess
+          from pathlib import Path
+          sys.path.insert(0, 'packaging')
+          from archives import assemble,filename,TARGETS,digest
+          target='windows' if sys.platform=='win32' else 'mac'
+          name=filename(target)
+          path=Path('dist',name)
+          print(sys.version, platform.machine())
+          assemble(target,Path('.upload',name+'.base'),path)
+          assert digest(path)+'  '+name in Path('dist/SHA256SUMS').read_text().splitlines()
+          if target=='mac':
+              subprocess.run(['ditto','-x','-k',str(path),'appcheck'],check=True)
+              subprocess.run(['codesign','--verify','--strict','--deep','--verbose=2',str(Path('appcheck',TARGETS[target][0],'C4 Vault.app'))],check=True)
+          else:
+              with zipfile.ZipFile(path) as z:
+                  z.extractall('appcheck')
+              assert Path('appcheck',TARGETS[target][0],'C4Vault-Analysis.exe').read_bytes()[:2]==b'MZ'
+          engine=Path('appcheck',TARGETS[target][0],TARGETS[target][2])
+          for p in engine.glob('*'):
+              source=Path('engine',p.name).read_bytes()
+              if p.suffix!='.onnx':
+                  source=source.replace(b'\r\n',b'\n')
+              assert source==p.read_bytes(),p
+          req='x86_64-pc-windows-msvc.txt' if target=='windows' else 'aarch64-apple-darwin.txt'
+          subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','--only-binary=:all:','-r',str(engine/req)],check=True)
+          PY
+      - name: Test both ONNX models, masking and synthetic HEVC with OEM events
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I -B -X utf8 tests/test_vsm.py
+          python -I -B -X utf8 tests/native_smoke.py
+  assemble:
+    needs: native
+    if: github.repository == 'FANHAOHSIANG/C4-Vault' && github.repository_id == '1520694612' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Assemble tested installers on the packaging branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'FANHAOHSIANG/C4-Vault'
+          test "$GITHUB_REF" = 'refs/heads/package/1.11.0-macos26'
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0,'packaging')
+          from archives import assemble, filename, TARGETS
+          for t in TARGETS:
+              name=filename(t)
+              assemble(t,Path('.upload',name+'.base'),Path('dist',name))
+          PY
+          (cd dist && sha256sum --strict --check SHA256SUMS)
+          for file in dist/C4-Vault-1.11.0-*.zip; do unzip -tq "$file"; done
+          git add -- dist/C4-Vault-1.11.0-*.zip
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Verify and assemble C4 Vault 1.11.0 macOS and Windows installers'
+          git push origin HEAD:refs/heads/package/1.11.0-macos26
