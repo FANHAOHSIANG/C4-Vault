@@ -24,8 +24,10 @@ import (
 var uvMeta []byte
 
 type analysisPrefs struct {
-	Auto, DM, RoadReview bool
-	Device               int
+	Auto, DM, RoadReview, VSM bool
+	Windows                   *windowsConfig `json:",omitempty"`
+	Mount                     string         `json:",omitempty"`
+	Device                    int
 }
 type analysisView struct {
 	Options           analysisPrefs
@@ -240,6 +242,10 @@ func analyzeBatch(ctx context.Context, selected []Item, auto bool, redo ...bool)
 	}
 	a := info().Options
 	dir := config().Path
+	schema := profile(dir, a.VSM)
+	if schema == "" || a.DM && a.VSM {
+		return fmt.Errorf("請先校正目前磁碟的 VSM 側窗，完整 DM 與 VSM 不可同時使用")
+	}
 	var segs []string
 	seen := map[string]bool{}
 	if len(selected) > 0 {
@@ -288,11 +294,11 @@ func analyzeBatch(ctx context.Context, selected []Item, auto bool, redo ...bool)
 		if !safeDir(d) || regular(filepath.Join(d, receiving)) {
 			continue
 		}
-		sig := sources(d, a.DM)
+		sig := inputSignature(d, a, schema)
 		if sig == "" {
 			continue
 		}
-		sig = fmt.Sprintf("1.5|%t|%d|%s", a.DM, a.Device, sig)
+
 		target := filepath.Join(dir, "C4-Analysis", s)
 		if (len(redo) == 0 || !redo[0]) && len(selected) == 0 && finished(target, sig) {
 			skipped++
@@ -315,8 +321,10 @@ func analyzeBatch(ctx context.Context, selected []Item, auto bool, redo ...bool)
 			return fmt.Errorf("車況或儲存裝置不符，暫停分析")
 		}
 		report("分析 " + s)
-		args := []string{"-I", "-B", "-u", filepath.Join(engineDir, "analyze.py"), d, "--device", fmt.Sprint(a.Device)}
-		if a.DM {
+		args := []string{"-I", "-B", "-X", "utf8", "-u", filepath.Join(engineDir, "analyze.py"), d, "--device", fmt.Sprint(a.Device)}
+		if a.VSM {
+			args = append(args, "--vsm", strings.TrimPrefix(schema, "1.11-vsm:"))
+		} else if a.DM {
 			args = append(args, "--dm")
 		}
 		c, end := context.WithCancel(ctx)
@@ -354,7 +362,7 @@ func analyzeBatch(ctx context.Context, selected []Item, auto bool, redo ...bool)
 			}
 			continue
 		}
-		if !online() || fmt.Sprintf("1.5|%t|%d|%s", a.DM, a.Device, sources(d, a.DM)) != sig {
+		if !online() || inputSignature(d, a, profile(dir, a.VSM)) != sig {
 			return fmt.Errorf("裝置或來源已改變，未標記完成")
 		}
 		delete(retryAfter, d)
@@ -452,6 +460,8 @@ func begin(op string, items []Item) error {
 }
 func centerApi(op string, items []Item, opts analysisPrefs) (any, error) {
 	switch op {
+	case "ai-vsm-frame", "ai-vsm-save":
+		return windowAPI(op, items, opts)
 	case "ai-merge":
 		return true, begin("merge", nil)
 	case "ai-trips":
@@ -461,7 +471,11 @@ func centerApi(op string, items []Item, opts analysisPrefs) (any, error) {
 		}
 		return true, openLocal(dir)
 	case "ai-status":
-		return info(), nil
+		v := info()
+		if online() {
+			v.Options.Windows, _ = readMask(v.Location)
+		}
+		return v, nil
 	case "ai-open":
 		dir := filepath.Join(config().Path, "C4-Analysis")
 		if !online() || !safeDir(dir) {
@@ -469,10 +483,20 @@ func centerApi(op string, items []Item, opts analysisPrefs) (any, error) {
 		}
 		return true, openLocal(dir)
 	case "ai-settings":
+		opts.Windows = nil
+		opts.Mount = ""
+		if opts.VSM && (opts.DM || !online() || profile(config().Path, true) == "") {
+			return nil, fmt.Errorf("請先完成本磁碟的側窗校正，並關閉完整 DM 影片")
+		}
+
 		if opts.Device < -1 || opts.Device > 4 {
 			return nil, fmt.Errorf("不支援此裝置")
 		}
 		ana.Lock()
+		if analysis.Busy {
+			ana.Unlock()
+			return nil, fmt.Errorf("請先停止分析")
+		}
 		e := saveJSON("analysis-settings.json", opts)
 		if e == nil {
 			analysis.Options = opts

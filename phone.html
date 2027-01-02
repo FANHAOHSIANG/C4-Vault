@@ -51,7 +51,7 @@ function render(){
   const m=t.Pack,e=document.createElement('article'),head=node('div','','when')
   const when=m?.Start?dateOf(m.Start):t.Time?(m?'合併於 ':'更新於 ')+dateOf(t.Time):'等候分析'
   head.append(node('b',when),node('span',m?m.Count+' 段 ・ '+m.Parts.length+' 包':'待完成','chip'+(m?'':' pending')))
-  e.append(head,node('small',t.Route,'id'),node('small',t.Summary+(m?.DM?' ・ 含 DM 車內影像':'')))
+  e.append(head,node('small',t.Route,'id'),node('small',t.Summary+(m?.VSM?' ・ VSM '+m.VSMEvents+' 件 / '+m.VSMClips+' 支側窗短片':'')+(m?.DM?' ・ 含 DM 車內影像':'')))
   if(m){
    for(const [i,p] of m.Parts.entries()){
     const label=m.Parts.length===1?'下載行程 ZIP':'下載第 '+(i+1)+' / '+m.Parts.length+' 包'

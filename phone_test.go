@@ -24,6 +24,7 @@ func TestPhone(t *testing.T) {
 	for _, n := range []string{"finished.txt", "Report.html", "C4-Share.zip", "clip-01-1.0s.mp4", "secret"} {
 		os.WriteFile(filepath.Join(p, n), []byte("hello"), 0600)
 	}
+	os.WriteFile(filepath.Join(p, "finished.txt"), []byte("1.5|false|0|rlog.zst-1-12345;"), 0600)
 	host := "192.168.1.5:8746"
 	h := mobileHandler(host, "1234567890")
 	var cookie *http.Cookie

@@ -11,7 +11,7 @@ section.lab{display:block}section.lab h3{margin:3px 0 9px}section.lab output:emp
 .lab .row{padding:6px 0}.lab em{color:#076a60;background:#dbf5ed;font-size:12px;font-style:normal;border-radius:30px;padding:5px 12px}
 .lab select{width:auto;border-radius:7px;padding:7px;border:1px solid #c7d8e3}.lab small{line-height:1.7;display:block}.lab output{display:block;overflow-wrap:anywhere;padding:12px;background:#edf4f6;border-radius:8px;font-size:13px;margin-top:7px}
 .lab label{white-space:nowrap}.lab .row>button{padding:8px 12px}#aipath{overflow-wrap:anywhere}
-</style><header><strong><i>◉</i> C4 Vault</strong><small>1.10　/　USB-C</small><span class="push" id="link">正在連線</span><button id="openDir">開啟備份資料夾 ↗</button><button id="quit">結束 App</button></header>
+</style><header><strong><i>◉</i> C4 Vault</strong><small>1.11　/　USB-C</small><span class="push" id="link">正在連線</span><button id="openDir">開啟備份資料夾 ↗</button><button id="quit">結束 App</button></header>
 <main><section class="lab"><h3>USB-C ・ 推論模式</h3><output id="linkmode">正在確認 C4…</output><div class="row"><button id="tx">純傳輸 · C4 單機</button><button id="normal">恢復原 JetLink 設定</button></div><small>僅限停妥且輔助關閉。儲存後請在安全停車處手動完整重開 C4。純傳輸期間 JetLink HUD 資料可能中斷。</small><output id="txmsg"></output></section><div class="lab"><div class="row"><h2>手機管理</h2><select id="iplist"></select><button id="phoneon">開啟手機配對</button><button id="phoneoff">關閉手機連線</button></div><small>限可信任的私人網路。iPhone 連到同一網路，用 Safari 開啟下方網址。先核對憑證 SHA-256，無法核對請停止。配對碼限用一次，5 分鐘內有效，連線最長 12 小時。</small><output id="pairinfo" style="white-space:pre-wrap"></output></div><nav><button id="refresh">↻ 重新整理</button><span id="parked"></span><span class="push" id="disk"></span></nav>
 <div id="panel">
 <div class="row"><label><input type="checkbox" id="login" disabled> 登入 Mac 時在背景啟動</label><small id="loginNote">檢查登入項目…</small></div>
@@ -33,7 +33,30 @@ section.lab{display:block}section.lab h3{margin:3px 0 9px}section.lab output:emp
 <label><input id="aa" type="checkbox"> 自動分析新片段</label>
 <label><input id="adm" type="checkbox"> 影片含 DM 車內畫面</label>
 <label><input id="roadreview" type="checkbox"> 允許行車分析（純傳輸或已退出 JetLink）</label><button id="aiset">儲存分析設定</button></div>
-<small>新增 PRE 決策、GPS 品質、轉向追蹤、跟車、巡航退出與 C4 負載。自動與接續模式會跳過來源與設定相符的既有片段，請保持兩端 DM 設定一致。<br>V1.5 依既有模型輸出回放，V2 只觀察車道幾何。離線掃描所選目錄下的行車片段，首次也會處理既有備份。分享前請檢查人臉、車牌及地點等個資。DM 只供目視比對。</small>
+<!-- vsm-start -->
+<style>
+#vsm-panel{background:#f3f9f8;border:1px solid #cde5e1;border-radius:12px;padding:12px 15px;margin:12px 0;line-height:1.6}
+#vsm-panel .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#vsm-panel #v-state{font-size:12px;color:#22675a;margin-right:auto}
+#vsm-panel [hidden]{display:none!important}
+#vsm-panel canvas{display:block;max-width:100%;height:auto;margin:12px auto;background:#142432;border-radius:8px;cursor:crosshair}
+#vsm-panel select{max-width:100%}#v-activity{margin-top:4px;font-weight:600;color:#125645}
+#vsm-panel input{accent-color:#087869}
+</style>
+<div id="vsm-panel">
+<div class="row"><label><input type="checkbox" id="avsm"> <b>VSM 側窗分析</b></label><span id="v-state"></span>
+<button id="v-open">校正左右側窗</button></div>
+<small>圈選側窗後，離線追蹤鄰車並比對原廠盲點。異常短片會放進行程包。此模式和完整車內畫面只能選一種。請先在 C4 開啟「保存 DM 影片」，在 Mac 自動備份勾選 DM 與 rlog。</small>
+<div id="v-editor" hidden>
+<div class="row"><select id="v-segment" aria-label="校正片段"></select><button id="v-load">改用此片段</button><button id="v-close">關閉預覽</button></div>
+<p>依車輛實際左右側圈出玻璃內緣，每側至少三點。不要圈入車內。可另畫黑色遮罩蓋住乘員或後照鏡。校正只儲存座標，與同一備份磁碟共用。</p>
+<div class="row"><select id="v-side" aria-label="標記範圍"><option value="left">左窗 · 青色</option><option value="right">右窗 · 黃色</option><option value="hide">額外遮蔽 · 紅色</option></select><button id="v-undo">回上一步</button><button id="v-clear">清空此區</button><button id="v-mask">預覽遮罩</button></div>
+<canvas id="v-canvas" aria-label="在影像上點選車窗邊界"></canvas>
+<div class="row"><label><input type="checkbox" id="v-verified" disabled> 已核對車身左右，預覽中沒有乘員或其他私密畫面</label>
+<button id="v-save" class="main" disabled>儲存側窗範圍</button></div>
+</div><div id="v-activity" role="status"></div></div>
+<!-- vsm-end -->
+<small>新增 PRE 決策、GPS 品質、轉向追蹤、跟車、巡航退出與 C4 負載。自動與接續模式會跳過來源與設定相符的既有片段，請保持兩端 DM 設定一致。<br>V1.5 依既有模型輸出回放，V2 只觀察車道幾何。離線掃描所選目錄下的行車片段，首次也會處理既有備份。分享前請檢查人臉、車牌及地點等個資。VSM 使用各自選定的車側，完整 DM 選項僅供目視。</small>
 <div class="row"><button id="aisel">分析已選片段</button><button id="aiall" class="main">接續未完成片段</button><button id="redo">全部重跑</button><button id="aistop">停止並關閉自動</button><button id="aiopen" class="push">開啟分析資料夾 ↗</button></div>
 <div class="row" style="margin-top:12px"><b>行程分析包</b><button id="aimerge">立即合併已分析行程</button><button id="aitrips">開啟行程包資料夾 ↗</button></div>
 <small>依 C4 行程自動合併報告、CSV 與關鍵短片，每包最多 450 MB。未確認行程結束時，資料停止更新 2 分鐘後於下一輪合併，後續補段會自動更新。合併檔另佔磁碟空間。</small>
@@ -197,6 +220,7 @@ async function setting(op){
  let Options={Auto:$('auto').checked,Drive:$('drive').checked,Loop:$('loop').checked,GB:Number($('gb').value),Rate:$('rate').selectedIndex+1,TransferRate:Number($('transferRate').value),FixedTransfer:!$('adaptive').checked,Kinds:['rlog','road','wide','driver'].filter(k=>document.querySelector('#ak [value='+k+']').checked)}
  if(op==='options'){
  if(!Number.isInteger(Options.GB)||Options.GB<1||!Options.Kinds.length)throw Error('請輸入正整數 GB 並至少選一種檔案')
+ if(Options.Kinds.includes('driver')&&!cfg.Kinds.includes('driver')&&!confirm('DM 原片含完整車內影像。確認已取得同意並要備份在此磁碟？VSM 遮罩只套用在分析輸出。'))return
  if(Options.Drive&&!Options.Auto)throw Error('請同時開啟插入自動備份')
  if(Options.Drive&&!cfg.Drive&&!confirm('行車中會與 JetLink 共用 USB，尚未驗證實車影響。健康資料無效將暫停，無法直接偵測每幀延遲。確定啟用？'))return
  if(Options.Loop&&(!cfg.Loop||Options.GB<cfg.GB)&&!confirm('下一次下載時會按備份先後永久清除最早的受管理片段，直到符合上限。是否啟用？'))return
@@ -220,9 +244,91 @@ async function park(){
 status();park();setInterval(status,1200);setInterval(park,5000);task(()=>refresh())
 
 let initialized=false
+// vsm-start
+function vsmStatus(v){
+ const c=v.Options.Windows
+ $('v-state').textContent=c?'本磁碟已校正  '+c.width+' × '+c.height:'本磁碟尚未校正'
+ $('v-open').disabled=!v.Ready||v.Busy
+}
+$('avsm').onchange=()=>{if($('avsm').checked)$('adm').checked=false}
+$('adm').onchange=()=>{if($('adm').checked)$('avsm').checked=false}
+;(()=>{
+ const cv=$('v-canvas'), ctx=cv.getContext('2d'),status=s=>$('v-activity').textContent=s
+ let img=null, cfg, mount, viewing=false, current=0
+ const points=()=>cfg[$('v-side').value]
+ function close(){
+  ++current;img=null;cfg=null;mount=null;cv.width=cv.height=1
+  $('v-editor').hidden=true;$('v-segment').replaceChildren();status('')
+ }
+ function path(pts){
+  ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath()
+ }
+ function draw(){
+  $('v-verified').checked=false;$('v-save').disabled=true
+  const ready=cfg.left.length>=3&&cfg.right.length>=3&&(cfg.hide.length===0||cfg.hide.length>=3)
+  $('v-mask').disabled=!ready;$('v-mask').textContent=viewing?'繼續編輯':'預覽遮罩'
+  $('v-verified').disabled=!viewing||!ready
+  for(let id of ['v-undo','v-clear','v-side'])$(id).disabled=viewing
+  const w=cv.width,h=cv.height
+  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h)
+  if(!viewing)ctx.drawImage(img,0,0,w,h)
+  for(const [k,col] of [['left','#27f2d1'],['right','#ffd766'],['hide','#ff6b64']]){
+   const pts=cfg[k];if(!pts.length)continue
+   ctx.save();path(pts)
+   if(viewing){
+    if(k==='hide'){ctx.fillStyle='#000';ctx.fill()}
+    else{ctx.clip();ctx.drawImage(img,0,0,w,h)}
+   }else{
+    ctx.fillStyle=col+'38';ctx.fill();ctx.lineWidth=Math.max(2,w/400);ctx.strokeStyle=col;ctx.stroke()
+    for(let [x,y] of pts){ctx.beginPath();ctx.arc(x,y,Math.max(4,w/190),0,2*Math.PI);ctx.fillStyle=col;ctx.fill()}
+   }
+   ctx.restore()
+  }
+  status(viewing?'請確認遮罩。乘員移動時仍可能入鏡，分享前請查看短片。':'左窗 '+cfg.left.length+' 點　右窗 '+cfg.right.length+' 點　遮蔽 '+cfg.hide.length+' 點')
+ }
+ cv.onclick=e=>{
+  if(!img||viewing||points().length>=64)return
+  const r=cv.getBoundingClientRect()
+  points().push([Math.min(cv.width-1,Math.max(0,Math.floor((e.clientX-r.left)*cv.width/r.width))),Math.min(cv.height-1,Math.max(0,Math.floor((e.clientY-r.top)*cv.height/r.height)))])
+  draw()
+ }
+ $('v-undo').onclick=()=>{points().pop();draw()}
+ $('v-clear').onclick=()=>{points().length=0;draw()}
+ $('v-mask').onclick=()=>{viewing=!viewing;draw()}
+ $('v-verified').onchange=()=>{$('v-save').disabled=!viewing||!$('v-verified').checked}
+ async function load(id){
+  close();const key=current;status('正在讀取本機 DM 首幀…')
+  try{
+   const a=await api('ai-vsm-frame',{Items:id?[{S:id}]:[]})
+   const image=new Image();image.src='data:image/jpeg;base64,'+a.Frame.JPEG;await image.decode()
+   if(key!==current)return
+   mount=a.Mount;img=image;viewing=false
+   const w=cv.width=a.Frame.Width,h=cv.height=a.Frame.Height
+   const old=a.Windows?.width===w&&a.Windows?.height===h?a.Windows:null
+   cfg={width:w,height:h,coordinate_space:'physical_sides_raw_dm_v1',left:old?.left||[],right:old?.right||[],hide:old?.exclude?.[0]||[]}
+   $('v-side').value='left';$('v-segment').replaceChildren(...a.Segments.map(s=>new Option(s,s,false,s===a.Segment)))
+   $('v-editor').hidden=false;draw()
+  }catch(e){if(current===key)status(e.message)}
+ }
+ $('v-open').onclick=()=>{if(confirm('停妥後才可操作。將在此電腦顯示完整 DM 首幀，只用於圈選側窗。'))load(null)}
+ $('v-load').onclick=()=>load($('v-segment').value)
+ $('v-close').onclick=close
+ $('v-save').onclick=async()=>{
+  if(!viewing||!$('v-verified').checked)return
+  let {hide,...windows}=cfg
+  try{
+   await api('ai-vsm-save',{AI:{Windows:{...windows,confirmed:true,exclude:hide.length?[hide]:[]},Mount:mount}})
+   close();$('avsm').checked=true;$('adm').checked=false
+   status('已儲存本磁碟的遮罩。按「儲存分析設定」啟用 VSM，之後按「接續未完成片段」。')
+   await aiView()
+  }catch(e){status(e.message)}
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&!$('v-editor').hidden)close()})
+})()
+// vsm-end
 async function aiView(){
  try{let v=await api('ai-status')
- if(!initialized){$('aa').checked=v.Options.Auto;$('adm').checked=v.Options.DM;$('device').value=v.Options.Device;$('roadreview').checked=!!v.Options.RoadReview;initialized=true}
+ vsmStatus(v);if(!initialized){$('avsm').checked=!!v.Options.VSM;$('aa').checked=v.Options.Auto;$('adm').checked=v.Options.DM;$('device').value=v.Options.Device;$('roadreview').checked=!!v.Options.RoadReview;initialized=true}
  if($('aipath'))$('aipath').textContent=v.Location||'尚未選擇資料夾'
  $('aimsg').textContent=(v.Options.Auto?'自動分析已開啟':'手動模式')+'　·　已完成 '+v.Count+' 段　'+v.Message
  $('aibadge').textContent=v.Busy?'正在執行':v.Ready?'已就緒':'尚未安裝'
@@ -233,9 +339,10 @@ async function aiView(){
 async function aiOp(op){
  try{
  if(op==='ai-install'&&!confirm('將下載 uv、Python 3.12 和固定版本的分析套件到此電腦，需連網並預留約 2 GB。影片不會上傳。是否繼續？'))return
+ if(op==='ai-settings'&&$('avsm').checked&&!confirm('行程分享包將含已圈選的左右側窗。確認已取得同意並核對遮罩？'))return
  if(op==='ai-settings'&&$('adm').checked&&!confirm('DM 車內影像會出現在本機回放及分享 ZIP。請確認有權分享。'))return
  if(op==='ai-redo'&&!confirm('分析整個目錄並更新同名報告與影像。時間及空間依片段量而定。確定繼續？'))return
- let AI={RoadReview:$('roadreview').checked,Auto:$('aa').checked,DM:$('adm').checked,Device:Number($('device').value)}
+ let AI={VSM:$('avsm').checked,RoadReview:$('roadreview').checked,Auto:$('aa').checked,DM:$('adm').checked,Device:Number($('device').value)}
  if(op==='ai-redo'||op==='ai-all'||op==='ai-selected'){let v=await api('ai-status');if(Object.keys(AI).some(k=>AI[k]!==v.Options[k]))throw Error('請先按「儲存分析設定」')}
  let Items=op==='ai-selected'?[...chosen].map(S=>({S,K:'rlog'})):[]
  await api(op,{Items,AI});initialized=false;await aiView()

@@ -5,7 +5,7 @@ import capnp,zstandard as zs,numpy as np
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from curves import Review
-import diagnostics
+import diagnostics, vsm
 LOG=capnp.load(str(HERE/'log.capnp'))
 IDS={0x165,0x16a,0x1ba,0x1e5,0x2fa,0x413,0x4eb}
 CAMS={'roadEncodeIdx':'f','wideRoadEncodeIdx':'e','driverEncodeIdx':'d'}
@@ -44,7 +44,7 @@ def parse(path):
      data['can'].append((t,tag,c.dat.hex()))
   elif w=='carState':
    c=e.carState
-   if not c.canValid:continue
+   if not c.canValid or c.canTimeout:continue
    data['car'].append((t,c.vEgo*3.6,c.steeringAngleDeg,c.aEgo,c.yawRate,c.steeringPressed,c.leftBlinker or c.rightBlinker,c.leftBlindspotOem if c.blindspotSplitSourcesValid else c.leftBlindspot,c.rightBlindspotOem if c.blindspotSplitSourcesValid else c.rightBlindspot,c.leftRearLongDist,c.rightRearLongDist,c.blindspotSplitSourcesValid))
   elif w=='radarState':
    r=e.radarState
@@ -81,7 +81,7 @@ class Detector:
   self.grid=np.concatenate([np.stack(np.meshgrid(np.arange(n),np.arange(n)),axis=-1).reshape(-1,2) for n in (80,40,20)])
   self.stride=np.repeat([8,16,32],[6400,1600,400])[:,None]
  def cpu(self,opt):self.session=ort.InferenceSession(str(HERE/'car.onnx'),sess_options=opt,providers=['CPUExecutionProvider'])
- def find(self,im):
+ def find(self,im,window=False):
   h,w=im.shape[:2];s=640/max(h,w);a,b=int(w*s),int(h*s)
   x=np.full((640,640,3),114,np.float32);x[:b,:a]=cv.resize(im,(a,b))[:,:,::-1]
   inp={self.session.get_inputs()[0].name:np.ascontiguousarray(x.transpose(2,0,1)[None])}
@@ -95,19 +95,24 @@ class Detector:
   out=[]
   for j in np.asarray(cv.dnn.NMSBoxes(boxes.tolist(),sc[m].tolist(),.38,.5)).flatten():
    x,y,bw,bh=boxes[j];cx=(x+bw/2)/w;cy=(y+bh/2)/h
-   if .03<cx<.97 and .27<cy<.96 and bw>.044*w and bh>.065*h and (cx<.35 or cx>.65):
+   if window or (.03<cx<.97 and .27<cy<.96 and bw>.044*w and bh>.065*h and (cx<.35 or cx>.65)):
     out.append(('L' if cx<.35 else 'R',int(cls[m[j]]),round(float(sc[m[j]]),3),int(x),int(y),int(bw),int(bh)))
   return out
 def overlay(frame,s,x,y,size=.54):
  cv.putText(frame,s,(x,y),cv.FONT_HERSHEY_SIMPLEX,size,(0,0,0),3,cv.LINE_AA);cv.putText(frame,s,(x,y),cv.FONT_HERSHEY_SIMPLEX,size,(255,255,255),1,cv.LINE_AA)
 def encode(dest):
  return subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(),'-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s','1280x720','-r','10','-i','-','-an','-threads','2','-c:v','libx264','-preset','veryfast','-crf','23','-pix_fmt','yuv420p','-movflags','+faststart',str(dest)],stdin=subprocess.PIPE)
-def video(files,idx,data,base,work,det,events,notes):
+def video(files,idx,data,base,work,det,events,notes,side_review=None):
  src={};hits=[];seen=Counter();sync={}
  for k,path in files.items():
   cap=cv.VideoCapture(str(path))
   if not cap.isOpened():notes.append(k+' 無法解碼');continue
+  if k=='d' and side_review and (int(cap.get(cv.CAP_PROP_FRAME_WIDTH)),int(cap.get(cv.CAP_PROP_FRAME_HEIGHT)))!=side_review.shape:
+   notes.append('DM 解析度不符，未輸出車內影像，請重新圈窗。');cap.release();continue
   pairs=sorted((t,n) for n,t in idx.get(k,{}).items() if abs(t-base)<100)
+  if k=='d' and side_review:
+   dm_aligned=len(pairs)>=2 and all(i2>i1 and t2>t1 for (t1,i1),(t2,i2) in zip(pairs,pairs[1:]))
+   if not dm_aligned:pairs=[]
   if len(pairs)<2:notes.append(k+' 缺影格索引，採 20 fps 近似對齊');pairs=[(base+j/20,j) for j in range(1200)]
   src[k]=[cap,pairs,-1,None];sync[k]=0
  if not src:return [],{},0
@@ -135,6 +140,10 @@ def video(files,idx,data,base,work,det,events,notes):
      src[k][2:]=[last,im]
     if im is None:continue
     sync[k]+=1
+    if k=='d' and side_review:
+     window=side_review.step(im,target,r[0],base,data['car'],dm_aligned)
+     if window is not None:canvas[y0:y0+360,x0:x0+640]=window
+     continue
     tile=cv.resize(im,(640,360))
     if k in ('e','f') and step%(3 if k=='e' else 5)==0:
      boxes=det.find(tile)
@@ -220,7 +229,8 @@ def process(folder,args):
  path=next((folder/n for n in ['rlog.zst','rlog.bz2','rlog'] if (folder/n).is_file()),None)
  if not path or path.is_symlink():raise ValueError('缺少 rlog')
  files={}
- for k in ('fed' if args.dm else 'fe'):
+ if args.vsm and args.dm: raise ValueError('側窗模式不可包含完整車內原圖')
+ for k in ('fed' if args.dm or args.vsm else 'fe'):
   for ext in ('hevc','mp4','ts'):
    p=folder/(k+'camera.'+ext)
    if p.is_file() and not p.is_symlink() and p.stat().st_size:files[k]=p;break
@@ -232,14 +242,23 @@ def process(folder,args):
   curve_html=review.write(out,base,events,tab)
   marks,speed=analyze(data,base,out,events)
   curve_html+=diagnostics.write(data,base,out,events,tab,nearest)
+  side_review=None;special=[];vsm_events=[];panel=''
   if files:
    det=Detector(args.device)
-   hits,sync,length=video(files,idx,data,base,out,det,events,notes)
+   if args.vsm and 'd' in files:
+    side_review=vsm.Review(vsm.read_config(folder,args.vsm),args.device,det,nearest)
+   hits,sync,length=video(files,idx,data,base,out,det,events,notes,side_review)
+   if side_review:
+    vsm_events,special,panel=side_review.finish(out,tab,length,data['car'],base)
+    for start,end,side,kind,track in vsm_events:
+     events.append((base+start,'VSM '+side+' '+vsm.LABELS[kind]))
    provider=', '.join(det.session.get_providers())
   else:notes.append('缺少影像，僅完成日誌分析。影格時間索引不等於有原始影片。')
   if 'e' not in files:notes.append('廣角原片缺少，側方視野受限。')
   if args.dm and 'd' not in files:notes.append('缺少 DM 原片。')
-  if not args.dm:notes.append('未選用車內 DM 影像。')
+  if args.vsm:
+   notes.append('VSM 僅輸出圈選側窗，分享前請確認遮罩。' if sync.get('d') else '缺少可用 DM 影像，未分析 VSM。')
+  elif not args.dm:notes.append('未選用車內 DM 影像。')
   if length and length+1<data['car'][-1][0]-base:notes.append('影片短於車況日誌，後段事件可能無對應影像。')
   ev=unique(events)
   tab(out/'side.csv','s camera side kph BSD source rear_raw front_side_radar_m confidence',hits)
@@ -274,13 +293,14 @@ def process(folder,args):
   clips=[];chosen=[]
   for t,label in sorted(ev,key=lambda e:(-1 if any(k in e[1] for k in ("AEB","FCW","故障","前車等速","退出")) else 0 if ('方向盤' in e[1] or '彎道' in e[1] or 'V1.5' in e[1] or 'V2' in e[1] or '車身估計' in e[1]) else 1 if ('PRE' in e[1] or 'NOO' in e[1] or 'ATC' in e[1]) else 2,e[0])):
    at=t-base
-   if not 0<=at<length or any(abs(v-at)<5 for v in chosen):continue
+   if label.startswith('VSM ') or not 0<=at<length or any(abs(v-at)<5 for v in chosen):continue
    chosen.append(at)
    if len(chosen)>=6:break
-  if length and not chosen:chosen=[length/2];notes.append('沒有可擷取事件，改附代表片段。')
-  for j,at in enumerate(sorted(chosen)):
-   p=out/f'clip-{j+1:02d}-{at:.1f}s.mp4'
-   subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-v','error','-y','-ss',str(max(0,at-3)),'-i',str(out/'Replay.mp4'),'-t','7','-an','-c:v','libx264','-threads','2','-preset','veryfast','-b:v','2M','-maxrate','3M','-bufsize','4M',str(p)],check=True)
+  if length and not chosen and not special:chosen=[length/2];notes.append('沒有可擷取事件，改附代表片段。')
+  intervals=special+[(max(0,at-3),max(0,at-3)+7,f'clip-{j+1:02d}-{at:.1f}s.mp4') for j,at in enumerate(sorted(chosen))]
+  for begin,stop,name in intervals:
+   p=out/name
+   subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-v','error','-y','-ss',str(begin),'-i',str(out/'Replay.mp4'),'-t',str(stop-begin),'-an','-c:v','libx264','-threads','2','-preset','veryfast','-b:v','2M','-maxrate','3M','-bufsize','4M',str(p)],check=True)
    clips.append(p)
   def esc(s):return html.escape(str(s))
   def stat(s):return '%.1f 秒'%(marks[s]/10)
@@ -290,23 +310,25 @@ def process(folder,args):
   C4 VAULT　/　LOCAL ANALYSIS　·　{esc(folder.name)}
   <h1>行車片段分析</h1><section><b>有效車況 {len(data['car'])} 筆　平均 {speed} km/h　事件 {len(ev)} 件</b>
   <p>{esc(' '.join(notes))}</p>回放取樣影格 {esc(fmt(sync))}，f 前視、e 廣角、d 車內。可用執行後端 {esc(provider)}，不代表每層均使用 GPU。</section>
-  {curve_html}<section><h2>導航與控制</h2>PRE 限速發布 {stat('PRE 限速發布')}　ATC 指引 {stat('ATC 指引')}　ATC 音效提示 {stat('ATC 音效提示')}　NOO 讀出套用 {stat('NOO 讀出套用')}
+  {panel}{curve_html}<section><h2>導航與控制</h2>PRE 限速發布 {stat('PRE 限速發布')}　ATC 指引 {stat('ATC 指引')}　ATC 音效提示 {stat('ATC 音效提示')}　NOO 讀出套用 {stat('NOO 讀出套用')}
   <p>導航樣本 {len(data['nav'])}，NOO 有效讀出 {sum(bool(x[1]) for x in data['noo'])}。零值可能是欄位未記錄。提示、模型讀出及車速變化無法單獨證明車控因果。trace.csv 提供目標、轉向、控制啟用、模型讀出與實速。</p></section>
-  <section><h2>旁車及雷達交叉檢查</h2>影像側區命中 {len(hits)} 筆，前後 0.4 秒同側盲點亮起 {sum(h[4] for h in hits)} 筆，後角距離欄有值 {sum(h[6]!='' for h in hits)} 筆。左右依畫面分區，前視與廣角各自取樣，可能重複。combined 包含融合來源。未亮不等於雷達漏檢。DM 僅供同步目視。
+  <section><h2>旁車及雷達交叉檢查</h2>影像側區命中 {len(hits)} 筆，前後 0.4 秒同側盲點亮起 {sum(h[4] for h in hits)} 筆，後角距離欄有值 {sum(h[6]!='' for h in hits)} 筆。左右依畫面分區，前視與廣角各自取樣，可能重複。combined 包含融合來源。未亮不等於雷達漏檢。這張表僅計前視、廣角。側窗結果另見 VSM。
   <p>CAN 訊框（匯流排 / ID） {esc(fmt(counts))}。cross.csv 依 0.5 秒區間對照影像命中與其他時段的位元組變動次數，未控制車速等干擾，不能據此認定 ID 用途。</p></section>
   <section><h2>事件時間線</h2>windows.csv 列出事件前 2 秒至後 4 秒的速度、加速度與轉向幅度。每段獨立篩查。近直線候選為 4 秒內去中心後超過 ±0.8° 且至少四次換向，排除方向燈與駕駛施力。彎道候選依車速乘偏航率、縱向加速度變動；僅供覆核。<table><tr><th>秒</th><th>事件</th><th>km/h</th><th>3 秒後速差</th></tr>{timeline}</table></section>
-  <h2>關鍵影像</h2>""" + ''.join(f'<p>{p.name}</p><video controls preload="none" src="{p.name}"></video>' for p in clips)
+  <h2>關鍵影像</h2>""" + ''.join(f'<p id="{p.name}">{'VSM 側窗異常　' if p.name.startswith('vsm-') else ''}{p.name}</p><video controls preload="none" src="{p.name}"></video>' for p in clips)
   (out/'Report.html').write_text(body,encoding='utf-8')
   start=round(data['clock'][0][1]-data['clock'][0][0]+base) if data['clock'] else 0
-  meta=dict(Start=start,End=bool(data['boundary'] and data['boundary'][-1][1]=='endOfRoute'),Events=len(ev),Clips=len(clips))
+  meta=dict(Start=start,End=bool(data['boundary'] and data['boundary'][-1][1]=='endOfRoute'),Events=len(ev),Clips=len(clips),VSM=bool(args.vsm and sync.get('d')),VSMEvents=len(vsm_events),VSMClips=len(special))
   (out/'TripSegment.json').write_text(json.dumps(meta),encoding='utf-8')
   artifacts=[p for p in out.iterdir() if p.name!='Replay.mp4']
   package(out,artifacts,report/'C4-Share.zip')
   for f in list(out.iterdir()):f.replace(report/f.name)
-  for f in list(report.glob('clip-*.mp4'))+[report/'Replay.mp4']:
+  for f in list(report.glob('vsm-*.csv')):
+   if not side_review and f.name in ('vsm-samples.csv','vsm-tracks.csv','vsm-events.csv'):f.unlink()
+  for f in list(report.glob('clip-*.mp4'))+list(report.glob('vsm-*.mp4'))+[report/'Replay.mp4']:
    if not (out/f.name).exists() and f.exists() and ((f.name=='Replay.mp4' and not length) or (f.name!='Replay.mp4' and f.name not in [p.name for p in clips])):
-    if f.name=='Replay.mp4' or re.fullmatch(r'clip-\d\d-\d+\.\ds.mp4',f.name):f.unlink()
+    if f.name=='Replay.mp4' or re.fullmatch(r'(?:vsm|clip)-\d\d-\d+\.\ds.mp4',f.name):f.unlink()
   log(f'完成 {folder.name} · {len(ev)} 事件 · {len(clips)} 影片 · {provider}')
 if __name__=='__main__':
- ap=argparse.ArgumentParser();ap.add_argument('folder');ap.add_argument('--dm',action='store_true');ap.add_argument('--device',type=int,default=0)
+ ap=argparse.ArgumentParser();ap.add_argument('folder');ap.add_argument('--dm',action='store_true');ap.add_argument('--vsm',default='');ap.add_argument('--device',type=int,default=0)
  args=ap.parse_args();process(Path(args.folder),args)
